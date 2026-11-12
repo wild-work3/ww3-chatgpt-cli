@@ -2,10 +2,10 @@
 
 **ChatGPT（chatgpt.com）逆向通道 CLI / ww3 渠道插件。**
 
-命令外壳、通用开关、数据目录、凭据文件格式、事件模型、退出码与
-[`glm2cli`](../chatglm2api/chatglm-cli) **完全一致**（同一套 `ww3-plugin-cli/1` 契约），
-上游差异集中在「每轮 sentinel 预检」「图片是 `sediment://` 指针」「无 token 用量」三处，
-详见 [`docs/对齐评估.md`](docs/对齐评估.md)。
+本仓可独立克隆、构建、运行：`internal/protocol/` 内置协议实现，不依赖其他插件或 ww3 工作区。
+命令外壳与 [ww3 协议契约](https://github.com/wild-work3/ww3-protocol) 对齐；
+与独立插件 [`ww3-chatglm-cli`](https://github.com/wild-work3/ww3-chatglm-cli) 的功能差异见
+[`docs/对齐评估.md`](docs/对齐评估.md)，**两插件互不依赖**。
 
 ---
 
@@ -23,8 +23,9 @@
 ## 2. 快速开始
 
 ```bash
-# 编译
-go build -o chatgpt-cli.exe ./cmd/chatgpt
+# 在本仓根目录构建本机平台（无需克隆主程序、契约仓或其他渠道插件）
+bash build.sh  # Windows → dist/chatgpt-cli.exe
+# 也可以仅使用 Go 直接构建：go build -o chatgpt-cli.exe ./cmd/chatgpt
 
 # 匿名通道：零配置，只需一个出网代理（chatgpt.com 在境内需代理）
 # **不给 --auth 就是匿名**（不再有 --anon 开关）
@@ -104,7 +105,7 @@ go build -o chatgpt-cli.exe ./cmd/chatgpt
 
 **为什么 IPC 缺省是 `b64_json`**（不是单纯为了对齐 glm2cli）：
 
-1. 契约定下的（`protocol/docs/PLUGIN_PROTOCOL.md` §5.8.2）：`response_format` 缺省 `b64_json`，
+1. [插件协议 §5.8.2](https://github.com/wild-work3/ww3-protocol/blob/main/docs/PLUGIN_PROTOCOL.md) 规定 `response_format` 缺省 `b64_json`，
    理由是“直链会过期”，b64 是**自包含**的，不依赖下游在有效期内取用；
 2. chatgpt 的产物原本是 `sediment://file_…` 指针（不是 URL），**无论如何都要多一步下载**
    才能拿到字节；既然已经拿到了，b64 只是多一次 4/3 膨胀；
@@ -573,10 +574,14 @@ internal/cli/                命令层：cli/register/cmd_channel/cmd_chat/cmd_c
 
 ---
 
-## 12. 参考文档
+## 12. 项目仓库与参考文档
 
-- [`docs/对齐评估.md`](docs/对齐评估.md) — 与 glm2cli 的逐项对齐度评估
-- `../ref/chatgpt2api-CLI能力清单与抓包补遗.md` — 抓包取证（上传链路/端点/帧形状）
-- `../ref/chatgpt2api-对抗算法Go化评估.md` — Go 重写 VM 的可行性与性能
-- `../ref/chatgpt2api-非匿名链路实测.md` — 网页链路全流程
-- `../ref/chatgpt2api-匿名通道能力边界实测.md` — 匿名能力边界
+四个 ww3 仓库各自独立；本插件只需克隆本仓即可构建，下面的仓库仅供集成、查契约和自检：
+
+- [主程序 wild-work3](https://github.com/wild-work3/wild-work3)：gateway / core 与官方样板插件。
+- [协议契约 ww3-protocol](https://github.com/wild-work3/ww3-protocol)：[插件协议](https://github.com/wild-work3/ww3-protocol/blob/main/docs/PLUGIN_PROTOCOL.md)、[CLI 契约](https://github.com/wild-work3/ww3-protocol/blob/main/docs/PLUGIN_CLI.md)、Schema 及样例。
+- [插件市场 ww3-ext-registry](https://github.com/wild-work3/ww3-ext-registry)：注册文件；手动安装不依赖市场。
+- [契约验证工具 ww3-conformance](https://github.com/wild-work3/ww3-conformance)：独立插件自检 CLI，可选择使用。
+
+本仓随附 [`docs/协议.md`](docs/协议.md)（上游事实）与 [`docs/对齐评估.md`](docs/对齐评估.md)（与其他渠道的功能比较）。
+早期工作区 `../ref/chatgpt2api-*.md` 是**不随独立仓发布的内部取证资料**，请勿把它当作构建或使用本插件的前置条件。
