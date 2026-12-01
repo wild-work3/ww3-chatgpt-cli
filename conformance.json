@@ -1,7 +1,6 @@
 {
   "schema": 1,
   "id": "chatgpt-cli",
-  "kind": "channel",
   "model": "gpt-6-mini",
   "live_model": "gpt-6-mini",
   "auth": {
