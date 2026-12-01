@@ -282,12 +282,14 @@ func runLogin(cookie, token, name string, cf *common) int {
 		e.fail(ierr)
 		return code(ierr)
 	}
+	// 先挂载再验活（W3-75）：不挂就是匿名请求，上游回 ua- 会话，必报无效。
+	c.ApplyCred(cred)
 	if _, merr := c.T.Me(); merr != nil {
 		e.fail(cgpt.NewErr(cgpt.CAuth, "凭据校验失败（GET /backend-api/me）: %v\n"+
 			"常见原因：cookie 不完整、access_token 已过期、出口 IP 与签发时不同（cf_clearance 绑 IP）", merr))
 		return int(cgpt.CAuth)
 	}
-	if serr := ch.Store().Save(cred.Name, cred); serr != nil {
+	if serr := c.SaveCred(cred, cred.Name); serr != nil {
 		e.fail(serr)
 		return code(serr)
 	}

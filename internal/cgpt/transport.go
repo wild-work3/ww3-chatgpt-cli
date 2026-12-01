@@ -18,6 +18,7 @@ import (
 	"bufio"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -86,6 +87,19 @@ type Transport struct {
 
 	mu  sync.Mutex
 	cli tls_client.HttpClient
+	// stream 是**流式专用**客户端：与 cli 同一套 TLS 指纹/头族/代理/cookie jar，
+	// 但 `http.Client.Timeout = 0`（无总超时）。
+	//
+	// 为什么必须分开（W3-74，实测踩过）：tls-client 的 WithTimeoutSeconds 直接嗂给
+	// `http.Client.Timeout`，而后者是**整个请求**（含响应体读取）的超时 ⇒ 长回答会在
+	// 60s 处被无声掐断，表现为 `stream_truncated: net/http: request canceled
+	// (Client.Timeout or context cancellation while reading body)`
+	// （实测 63.5s 断流，已生成的正文全部作废）。dev 仓同类记录见其 internal/chatgpt/transport.go。
+	//
+	// 反过来也**不能**把 cli 的 timeout 直接改成 0：tls-client v1.16.x 的代理 CONNECT
+	// dialer 无条件 `SetDeadline(now + Timeout)`，0 会让隧道在写出前就 i/o timeout
+	// （v1.17.x 才修成 `if c.Timeout > 0`）。所以保留两个 client。
+	stream tls_client.HttpClient
 }
 
 // NewTransport 创建传输层（不联网）。
@@ -124,10 +138,12 @@ func NewTransport(t *Transport) (*Transport, error) {
 	if !ok {
 		return nil, NewErr(CUsage, "未知 TLS 指纹档 %q（可用 chrome_146/chrome_150/chrome_152/chrome_131…）", t.Profile)
 	}
+	// cookie jar 必须在两个 client 间共享，否则流式请求看不到非流式请求建立的会话
+	jar := tls_client.NewCookieJar()
 	opts := []tls_client.HttpClientOption{
 		tls_client.WithTimeoutSeconds(int(DefaultTimeout / time.Second)),
 		tls_client.WithClientProfile(prof),
-		tls_client.WithCookieJar(tls_client.NewCookieJar()),
+		tls_client.WithCookieJar(jar),
 	}
 	if t.Proxy != "" {
 		opts = append(opts, tls_client.WithProxyUrl(t.Proxy))
@@ -139,7 +155,21 @@ func NewTransport(t *Transport) (*Transport, error) {
 	if err != nil {
 		return nil, NewErr(CUpstream, "初始化 TLS 客户端失败: %v", err)
 	}
-	t.cli = cli
+	// 流式专用：同配置但总超时为 0（见字段注释）。
+	sopts := make([]tls_client.HttpClientOption, 0, len(opts))
+	sopts = append(sopts, tls_client.WithTimeoutSeconds(0), tls_client.WithClientProfile(prof),
+		tls_client.WithCookieJar(jar))
+	if t.Proxy != "" {
+		sopts = append(sopts, tls_client.WithProxyUrl(t.Proxy))
+	}
+	if t.Insecure {
+		sopts = append(sopts, tls_client.WithInsecureSkipVerify())
+	}
+	scli, err := tls_client.NewHttpClient(tls_client.NewNoopLogger(), sopts...)
+	if err != nil {
+		return nil, NewErr(CUpstream, "初始化流式 TLS 客户端失败: %v", err)
+	}
+	t.cli, t.stream = cli, scli
 	return t, nil
 }
 
@@ -150,6 +180,9 @@ func (t *Transport) Client() tls_client.HttpClient { return t.cli }
 func (t *Transport) Close() {
 	if t.cli != nil {
 		t.cli.CloseIdleConnections()
+	}
+	if t.stream != nil {
+		t.stream.CloseIdleConnections()
 	}
 }
 
@@ -267,12 +300,20 @@ func (t *Transport) DoJSON(method, path string, body any, extra map[string]strin
 }
 
 // OpenStream 发起 SSE 请求，返回未关闭的响应（调用方负责 Close）。
+//
+// **用流式专用 client**（总超时 0）——长回答不能在 60s 处被 http.Client.Timeout 掐断
+// （W3-74 实测 63.5s 触发 stream_truncated，整段正文作废）。空流兜底由调用方的
+// idle 看门狗负责，不是这里。
 func (t *Transport) OpenStream(path string, body []byte, extra map[string]string) (*fhttp.Response, error) {
 	req, err := t.newReq("POST", t.Base+path, body, extra)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := t.cli.Do(req)
+	cli := t.stream
+	if cli == nil { // 未初始化流式 client（部分单测直接构造 Transport）⇒ 退回普通 client
+		cli = t.cli
+	}
+	resp, err := cli.Do(req)
 	if err != nil {
 		return nil, NewErr(CUpstream, "POST %s 请求失败: %v", path, err)
 	}
@@ -325,9 +366,25 @@ func ReadSSE(resp *fhttp.Response, fn func(payload string) error) error {
 		}
 	}
 	if err := sc.Err(); err != nil {
+		if errors.Is(err, ErrIdleTimeout) {
+			return NewErr(CStreamTruncated, "读流中断: %v", ErrIdleTimeout)
+		}
 		return NewErr(CStreamTruncated, "读流中断: %v", err)
 	}
 	return nil
+}
+
+// OpenStreamIdle 与 OpenStream 相同，但给响应体包上**空闲看门狗**（W3-74）。
+//
+// 流式 client 无总超时（否则长回答会被 60s 掐断），所以必须由它提供「卡死就放弃」。
+// 超时后关闭响应体，阻塞中的 Read 会立刻返回，ReadSSE 将其归 stream_truncated。
+func (t *Transport) OpenStreamIdle(path string, body []byte, extra map[string]string, idle time.Duration) (*fhttp.Response, error) {
+	resp, err := t.OpenStream(path, body, extra)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body = newIdleWatcher(resp.Body, idle)
+	return resp, nil
 }
 
 // readAllMaybeGzip 读全部 body；若响应声明 gzip 则解压（tls-client 通常已解，这里兜底）。

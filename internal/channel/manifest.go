@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 
+	pcli "github.com/pyichiban/chatgpt-cli/internal/protocol/cli"
 	"github.com/pyichiban/chatgpt-cli/internal/protocol/jsonl"
 	"github.com/pyichiban/chatgpt-cli/internal/protocol/meta"
 	"github.com/pyichiban/chatgpt-cli/internal/protocol/plugin"
@@ -20,6 +21,12 @@ const (
 	Version = "2.0.0"
 	// ModelPrefix 是模型命名空间前缀。
 	ModelPrefix = ID + "/"
+
+	// RegionAnon 是匿名通道的渠道实例 ID / 模型前缀（W3-75）。
+	//
+	// 匿名与登录拆成两个渠道实例后，模型名前缀各不同（`chatgpt/` 与 `chatgpt-anon/`），
+	// core 的路由第 ④ 级按前缀反查渠道，因此两者互不干扰。
+	RegionAnon = "chatgpt-anon"
 )
 
 // Manifest 返回 ww3 渠道插件清单。
@@ -32,12 +39,26 @@ const (
 //   - 声明 `accounts.resource_detail`（额度来自 limits_progress，比 glm 的积分更细）。
 func Manifest() meta.Manifest {
 	return meta.Manifest{
-		ID: ID, Name: Name, Version: Version, Kind: "channel",
-		DefaultChannels: []meta.DefaultChannel{{ID: ID, Name: Name, Config: map[string]any{}}},
+		ID: ID, Name: Name, Version: Version,
+		// 两个渠道实例分开（W3-75）：匿名通道与登录通道是**两个能力面**，不是同一个渠道的两种状态。
+		//
+		// 理由：上游匿名端点（/backend-anon/）与登录端点（/backend-api/）不是同一份配额、
+		// 也不能共享会话——匿名无会话概念、无生图、24K 上限。混在一个渠道里导致：
+		//   ① 模型清单只能二选一，用户看不清「哪些模型要登录」；
+		//   ② 渠道没凭据时静默降级为匿名，用户以为在用自己的账号（用量/额度记不清）；
+		//   ③ 匿名用户必须先「登录」一次才能用（可它根本不需要凭据）。
+		// 拆开后：装了插件即有 chatgpt-anon 可直接对话（零操作），想用真账号再往 chatgpt 登录。
+		DefaultChannels: []meta.DefaultChannel{
+			{ID: ID, Name: Name, Config: map[string]any{}},
+			{ID: RegionAnon, Name: "ChatGPT 匿名", Config: map[string]any{"region": RegionAnon}},
+		},
 		Protocol:        meta.ProtocolRng{Min: 1, Max: 1},
 		Execution:       meta.Execution{Control: "call", Conversation: "call", MaxWorkers: 4},
 		Icon:            "chatgpt", Color: "#10a37f",
 		Description: "ChatGPT chatgpt.com 逆向渠道（Codex webview 指纹；支持对话/联网搜索/生图/参考图改图 与 会话管理）",
+		// dashboard 插槽：ui.main 声明只读会话管理面板（列表/历史/Markdown 导出），
+		// 由 gateway 挂 /ext/chatgpt/ 并在主面板生成「会话管理」标签（W3-61）。
+		UI: &meta.UI{Main: []meta.Slot{{ID: "conv", Title: "会话管理", Entry: "index.html"}}},
 		Capabilities: meta.Capabilities{
 			Control: []string{
 				"models.list", "config.schema",
@@ -54,6 +75,8 @@ func Manifest() meta.Manifest {
 func (ch *Channel) Registry() *plugin.Registry {
 	reg := plugin.New()
 	reg.Lifecycle(Manifest())
+	// W3-59：请求/响应落盘（WW3_TRACE=1 时生效）。
+	reg.SetTrace(pcli.Trace(ch.Data, ID))
 
 	// ── 会话面 ──
 	reg.HandleStream("chat.generate", ch.ChatGenerate)

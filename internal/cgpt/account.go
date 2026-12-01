@@ -47,6 +47,15 @@ type UserInfo struct {
 }
 
 // Me 取当前用户信息（零配额）。
+//
+// **不能只看 HTTP 200**：`/backend-api/me` 对「无凭据/无效凭据」也回 200，内容是匿名会话对象
+// （`id:"ua-<uuid>"`、`email:""`），于是任何假 cookie 都会被当成「验活成功」——
+// 登录向导于是报 success、把无效凭据写进 auths，用户看到「登录成功但对话失败」（W3-73）。
+//
+// 判据：200 之外还要能识别出**真实已登录会话**——
+//   - `id` 存在且**不以 `ua-` 开头**（`ua-` 是匿名用户 id 前缀；实测无凭据即回此形态）；
+//   - 或 `email` 非空（已登录账号必有）。
+// 两者都不满足即视为「凭据无效」（session_dead），比“200 即通过”保守得多。
 func (t *Transport) Me() (*UserInfo, error) {
 	st, m, raw, err := t.DoJSON("GET", PathMe, nil, nil)
 	if err != nil {
@@ -58,7 +67,21 @@ func (t *Transport) Me() (*UserInfo, error) {
 	u := &UserInfo{}
 	j, _ := json.Marshal(m)
 	_ = json.Unmarshal(j, u)
+	if !u.LoggedIn() {
+		return nil, NewErr(CAuth, "凭据无效（%s 回了匿名会话：id=%q email=%q）：cookie/access_token 不完整或已过期", PathMe, u.ID, u.Email)
+	}
 	return u, nil
+}
+
+// LoggedIn 判断 /backend-api/me 的结果是不是**已登录用户**（而非匿名会话）。
+func (u *UserInfo) LoggedIn() bool {
+	if u == nil {
+		return false
+	}
+	if u.Email != "" {
+		return true
+	}
+	return u.ID != "" && !strings.HasPrefix(u.ID, "ua-")
 }
 
 // SessionResult 是 /api/auth/session 的结果。

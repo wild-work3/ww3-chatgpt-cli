@@ -6,6 +6,7 @@ import pcli "github.com/pyichiban/chatgpt-cli/internal/protocol/cli"
 func registerAll(app *pcli.App) map[string]handler {
 	reg := map[string]handler{}
 	registerChannel(app, reg)
+	registerServe(app, reg)
 	registerChat(app, reg)
 	registerConv(app, reg)
 	registerInfo(app, reg)

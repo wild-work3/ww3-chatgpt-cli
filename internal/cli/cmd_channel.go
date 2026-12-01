@@ -2,13 +2,12 @@
 //
 // 行为逐条对齐 protocol/docs/PLUGIN_CLI.md §2：
 //   - call    ：stdin 读一帧 invoke → 事件流 + 一帧 result → 退出（一请求一进程，W3-20）；
-//   - stdio   ：JSONL RPC 循环，进程长驻（与 call 共用同一个 registry）；
 //   - manifest：打印 manifest.json（--out 落文件）；
 //   - ping    ：自检，逐方法打 ✓/✗ 到 stderr；
 //   - images  ：生图（契约命令，spawn 自身 call 走真实 IPC）；
 //   - systemone：chatgpt 无结构化决策接口，命令仍须存在（§2.1.2 姿势）。
 //
-// call/stdio 只接受 --data（§3）：业务参数全部从 params 来，渠道配置走
+// call 只接受 --data（§3）：业务参数全部从 params 来，渠道配置走
 // params.channel_config / <data>/config.json。
 package cli
 
@@ -39,22 +38,6 @@ func registerChannel(app *pcli.App, reg map[string]handler) {
 			}
 			if err := ch.Registry().ServeOnce(mainCtx, os.Stdin, os.Stdout); err != nil {
 				fmt.Fprintf(os.Stderr, "call: %v\n", err)
-				return 1
-			}
-			return 0
-		}
-	}
-	{
-		c := app.Cmd("stdio", "IPC 长驻循环（ww3 core 可选形态；自测用）")
-		data := c.Str("data", "", "数据目录（缺省 $WW3_DATA → exe 所在目录）")
-		reg["stdio"] = func(*pcli.Command) int {
-			ch, err := channel.New(pcli.ResolveData(*data))
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "打开数据目录失败: %v\n", err)
-				return 1
-			}
-			if err := ch.Registry().ServeStdio(mainCtx, os.Stdin, os.Stdout); err != nil {
-				fmt.Fprintf(os.Stderr, "stdio: %v\n", err)
 				return 1
 			}
 			return 0

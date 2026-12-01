@@ -345,7 +345,7 @@ func (t *Transport) ConvStop(convID, conduit string) error {
 		extra["x-conduit-token"] = conduit
 	}
 	st, _, raw, err := t.DoJSON("POST", PathStopConversation, map[string]any{
-		"conversation_id":      convID,
+		"conversation_id":     convID,
 		"exclude_async_types": []any{},
 	}, extra)
 	if err != nil {
@@ -362,13 +362,13 @@ func (t *Transport) ConvStop(convID, conduit string) error {
 // 这是**零配额查额度**的端点（含 limits_progress / file_attachment_limits）。
 func (t *Transport) ConvInit(convID string, systemHints []string) (map[string]any, error) {
 	body := map[string]any{
-		"conversation_id":          nil,
-		"conversation_origin":      nil,
-		"gizmo_id":                 nil,
-		"requested_default_model":  nil,
-		"system_hints":             nil,
-		"timezone":                 "Asia/Shanghai",
-		"timezone_offset_min":      -480,
+		"conversation_id":         nil,
+		"conversation_origin":     nil,
+		"gizmo_id":                nil,
+		"requested_default_model": nil,
+		"system_hints":            nil,
+		"timezone":                "Asia/Shanghai",
+		"timezone_offset_min":     -480,
 	}
 	if convID != "" {
 		body["conversation_id"] = convID

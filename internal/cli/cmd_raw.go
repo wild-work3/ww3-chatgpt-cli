@@ -123,7 +123,7 @@ func runSchema() int {
 		"protocol": "ww3-plugin-cli/1 + glm2cli 事件契约（v:1）",
 		"commands": []string{
 			// 契约命令（PLUGIN_CLI §2）
-			"call", "stdio", "manifest", "ping",
+			"call", "manifest", "ping",
 			// 契约可选能力命令（§2.1）
 			"images", "systemone",
 			// chatgpt 便利命令
@@ -140,35 +140,35 @@ func runSchema() int {
 		"channel_id": channel.ID,
 		"abilities": map[string]any{
 			"anon": map[string]any{
-				"trigger":   "不提供 --auth（或 --auth 空串）即匿名",
-				"chat":      true, "search": true, "image": false, "image_ref": false,
-				"models":    []string{"gpt-6", "gpt-6-mini"},
-				"limits":    "单条约 24K token 或 122.9K 字符（双上限）；token 一次性，复用即 403",
+				"trigger": "不提供 --auth（或 --auth 空串）即匿名",
+				"chat":    true, "search": true, "image": false, "image_ref": false,
+				"models": []string{"gpt-6", "gpt-6-mini"},
+				"limits": "单条约 24K token 或 122.9K 字符（双上限）；token 一次性，复用即 403",
 			},
 			"web": map[string]any{
-				"trigger":   "--auth <凭据标识>（或 --auth auto 自动挑第一条未过期）",
-				"chat":      true, "search": true, "image": true, "image_ref": true,
+				"trigger": "--auth <凭据标识>（或 --auth auto 自动挑第一条未过期）",
+				"chat":    true, "search": true, "image": true, "image_ref": true,
 				"multi_turn": true, "conv_manage": true, "thinking": true,
 				"limits": "free 号 reason 档位 15 次/窗口；image_gen 6 次/日；file_upload 6 次/日",
 			},
 		},
 		// 思考档位（W3-32 统一契约）：--effort off|auto|on，语义是 hint 级
 		"thinking": map[string]any{
-			"contract": "--effort <档位>；off 是所有渠道的通用值，auto|on 是本渠道特定枚举",
-			"efforts":  []string{cgpt.EffortOff, cgpt.EffortAuto, cgpt.EffortOn},
-			"default":  cgpt.EffortAuto,
+			"contract":  "--effort <档位>；off 是所有渠道的通用值，auto|on 是本渠道特定枚举",
+			"efforts":   []string{cgpt.EffortOff, cgpt.EffortAuto, cgpt.EffortOn},
+			"default":   cgpt.EffortAuto,
 			"semantics": "hint 级：off 不保证上游不思考，on 不保证上游一定返回 CoT（实际看 result.thought 与 turn_use_case）",
 			"trigger": []string{
 				"CLI: chat --effort on（缺省 auto）",
 				"IPC: chat.generate 的 reasoning_effort（thinking:true 等同 on；:think 后缀也认）",
 				"模型名后缀: chatgpt/gpt-6:think",
 			},
-			"mechanism":  "只有 on 才发 system_hints:[\"reason\"] 双写（顶层 + messages[0].metadata）；model 保持 auto",
-			"upstream":   "自动路由到 gpt-6-t-mini，turn_use_case 变 thinking，cot_version v5，上下文 262144（非思考 34834）",
-			"evidence":   "server_ste_metadata.turn_use_case == thinking 且 model_slug == gpt-6-t-mini",
-			"cost":       "首字 8~22 秒（实测 7817/21635ms vs 非思考 3607ms）；消耗 reason 额度（free 号 15~16 次/窗口）",
-			"output":     "有思考就发 reasoning 事件（无渠道级开关）；result 带 effort/thought/turn_use_case/cot_version/reasoning_chars/reasoning_titles/reasoning_recap",
-			"titles":     "上游 thoughts[] 每段有 summary（短标题）与 content（正文），只取 content 才是思考内容",
+			"mechanism":        "只有 on 才发 system_hints:[\"reason\"] 双写（顶层 + messages[0].metadata）；model 保持 auto",
+			"upstream":         "自动路由到 gpt-6-t-mini，turn_use_case 变 thinking，cot_version v5，上下文 262144（非思考 34834）",
+			"evidence":         "server_ste_metadata.turn_use_case == thinking 且 model_slug == gpt-6-t-mini",
+			"cost":             "首字 8~22 秒（实测 7817/21635ms vs 非思考 3607ms）；消耗 reason 额度（free 号 15~16 次/窗口）",
+			"output":           "有思考就发 reasoning 事件（无渠道级开关）；result 带 effort/thought/turn_use_case/cot_version/reasoning_chars/reasoning_titles/reasoning_recap",
+			"titles":           "上游 thoughts[] 每段有 summary（短标题）与 content（正文），只取 content 才是思考内容",
 			"no_recap_in_body": "reasoning_recap（\"Worked for 49s\"）是耗时摘要，不归入思考正文",
 		},
 		// 缓存与升级预警是 m04639 #3/#6 的两项机制，全部在 <data>/cache/ 下

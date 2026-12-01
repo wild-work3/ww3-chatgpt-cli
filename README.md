@@ -14,7 +14,7 @@
 | 是 | 不是 |
 |---|---|
 | 一个可独立运行的 CLI（`chat`/`images`/`conv-*` 直接给人用） | 不是 HTTP 服务（不监听端口） |
-| 一个 ww3 渠道插件（`call`/`stdio` 走 IPC 契约，core 可直接拉起） | 不实现三套下游协议（Chat/Responses/Anthropic 归 gateway） |
+| 一个 ww3 渠道插件（`call` 走 IPC 契约，core 可直接拉起） | 不实现三套下游协议（Chat/Responses/Anthropic 归 gateway） |
 | 两条链路：**匿名**（无需账号）与 **网页会话**（导入浏览器凭据） | 不是官方 API 客户端（不用 `api.openai.com`，不用 `sk-` key） |
 | 纯 Go（无 CGO、无浏览器、无 node） | 不内嵌 JS 引擎跑对抗算法（VM 已用 Go 重写，2.4ms） |
 
@@ -142,7 +142,7 @@ bash build.sh  # Windows → dist/chatgpt-cli.exe
 | `verify` | **升级预警门禁**（`--offline` 只读快照；漂移退码 7） | 可选 |
 | `schema` | 机器可读契约（命令/事件/退出码/能力边界/gaps） | — |
 | `version` | 版本 | — |
-| `call` / `stdio` | **协议本体**（ww3 core 的唯一调用方式 / 调试用长驻） | — |
+| `call` | **协议本体**（ww3 core 的唯一调用方式） | — |
 | `manifest` / `ping` | 插件元数据 / 方法自检 | — |
 | `systemone` | 契约要求存在；本渠道恒回 `not_supported` | — |
 
@@ -569,7 +569,7 @@ internal/channel/            IPC 桥接：manifest + registry + chatgen + ops（
 internal/cli/                命令层：cli/register/cmd_channel/cmd_chat/cmd_conv/cmd_info/cmd_raw/helpers
 ```
 
-**关键约束**：`call`/`stdio` 与便利命令走**同一份 registry**，不存在「CLI 专用捷径」
+**关键约束**：`call` 与便利命令走**同一份 registry**，不存在「CLI 专用捷径」
 ——CLI 跑通即等于协议跑通（`images` 命令就是 spawn 自身 `call` 子进程）。
 
 ---

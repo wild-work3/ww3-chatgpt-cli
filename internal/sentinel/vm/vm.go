@@ -44,9 +44,9 @@ type VM struct {
 	res      any
 	err      any
 	deadline time.Time
-	scripts  []string // document.scripts 的 src 列表（真实页面里由浏览器提供）
-	Window   any      // 寄存器 10 的值：真实页面是 window，纯 Go 模式可传 map 或 nil
-	trail    [][]any // 最近 40 条指令（op + 参数），出错时打印定位
+	scripts  []string           // document.scripts 的 src 列表（真实页面里由浏览器提供）
+	Window   any                // 寄存器 10 的值：真实页面是 window，纯 Go 模式可传 map 或 nil
+	trail    [][]any            // 最近 40 条指令（op + 参数），出错时打印定位
 	names    map[float64]string // 寄存器 -> 真实 opcode 名（别名溯源，仅 trace 用）
 }
 
@@ -427,7 +427,7 @@ func (v *VM) reset() {
 		}
 		return nil
 	})
-	v.Q[10] = v.Window // 预置寄存器：window
+	v.Q[10] = v.Window            // 预置寄存器：window
 	v.set(11, func(a []any) any { // document.scripts 里按正则找 src
 		pat := jsStr(v.regArg(a, 1))
 		var found any = nil
@@ -583,7 +583,7 @@ func (v *VM) reset() {
 		return nil
 	})
 	v.set(34, func(a []any) any { v.setArg(a, 0, v.regArg(a, 1)); return nil }) // Promise.resolve().then
-	v.set(35, func(a []any) any { // 除法，除零回 0
+	v.set(35, func(a []any) any {                                               // 除法，除零回 0
 		r, d := jsNum(v.regArg(a, 1)), jsNum(v.regArg(a, 2))
 		if d == 0 {
 			v.setArg(a, 0, float64(0))
@@ -1231,7 +1231,6 @@ func jsTruthy(v any) bool {
 	return true
 }
 
-
 // scriptsOf 从模拟 window.document.scripts 里取 src 列表。
 // 挑战程序用 op11 按正则 /sentinel/[^/]+/sdk\.js/ 找 sdk 地址，再 split("/").pop() 取版本号；
 // 真实页面里这个 script 是首页 bundle 动态插入的，所以纯 Go 模式必须手工填进去。
@@ -1258,7 +1257,6 @@ func scriptsOf(win any) []string {
 	}
 	return out
 }
-
 
 // stripLookahead 去掉 JS 正则里的 (?=...) / (?!...) 断言组（Go regexp 不支持）
 func stripLookahead(pat string) string {

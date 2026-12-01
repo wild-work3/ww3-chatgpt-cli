@@ -53,15 +53,15 @@ type common struct {
 
 func addCommon(c *pcli.Command) *common {
 	return &common{
-		data:     c.Str("data", "", "数据目录（缺省 $WW3_DATA → exe 所在目录）"),
-		auth:     c.Str("auth", "", "凭据标识 = auths 目录下凭据文件名（去 .json）；**留空即匿名通道**，传 auto 自动挑第一条未过期"),
-		config:   c.Str("config", "", "渠道配置 JSON 或 @file（覆盖 <data>/config.json）"),
-		base:     c.Str("base-url", "", "上游基址覆盖（联调 mock 用）"),
-		proxy:    c.Str("proxy", "", "出站代理（socks5h:// 或 http://）"),
-		profile:  c.Str("tls-profile", "", "TLS 指纹档（chrome_146|chrome_150|chrome_152…）"),
-		identity: c.Str("identity", "", "身份族 codex|legacy"),
-		timeout:  c.Int("timeout", 0, "非流式请求超时（秒）；流式不受限"),
-		prefetch: c.Bool("prefetch", true, "对话发出后并行预取下一轮 sentinel token（降首字延迟，缺省开）"),
+		data:       c.Str("data", "", "数据目录（缺省 $WW3_DATA → exe 所在目录）"),
+		auth:       c.Str("auth", "", "凭据标识 = auths 目录下凭据文件名（去 .json）；**留空即匿名通道**，传 auto 自动挑第一条未过期"),
+		config:     c.Str("config", "", "渠道配置 JSON 或 @file（覆盖 <data>/config.json）"),
+		base:       c.Str("base-url", "", "上游基址覆盖（联调 mock 用）"),
+		proxy:      c.Str("proxy", "", "出站代理（socks5h:// 或 http://）"),
+		profile:    c.Str("tls-profile", "", "TLS 指纹档（chrome_146|chrome_150|chrome_152…）"),
+		identity:   c.Str("identity", "", "身份族 codex|legacy"),
+		timeout:    c.Int("timeout", 0, "非流式请求超时（秒）；流式不受限"),
+		prefetch:   c.Bool("prefetch", true, "对话发出后并行预取下一轮 sentinel token（降首字延迟，缺省开）"),
 		allowDrift: c.Bool("allow-drift", false, "指纹漂移时仍继续（缺省 fail-closed，见 docs/协议.md §升级预警）"),
 		noCache:    c.Bool("no-cache", false, "禁用 <data>/cache/ 下所有磁盘缓存（调试用）"),
 		debug:      c.Bool("debug", false, "详细日志到 stderr"),
@@ -196,6 +196,9 @@ type handler func(c *pcli.Command) int
 // Main 是进程入口（main.go 调用），返回退出码。
 func Main(argv []string) int {
 	app := pcli.NewApp("chatgpt", "ChatGPT(chatgpt.com) 逆向通道 CLI / ww3 渠道插件（chatgpt）", "")
+	channelManifest := channel.Manifest()
+	app.SetManifestVersion(channelManifest.ID, channelManifest.Version,
+		channelManifest.Protocol.Min, channelManifest.Protocol.Max) // --version 自报身份（W3-57）
 	handlers := registerAll(app)
 	cmd, err := app.Parse(argv)
 	if err == pcli.ErrHelp {

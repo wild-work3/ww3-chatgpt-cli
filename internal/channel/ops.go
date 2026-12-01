@@ -31,6 +31,26 @@ const (
 	MethodNone = "none"
 )
 
+// 匿名虚拟账号：chatgpt 匿名通道（无凭据）在 core 账号池里的代表。
+// 凭据不落盘；chat.generate 拿到这个 account_uid 时 resolveCred 找不到对应凭据文件，
+// 自动回落匿名通道（与 kilo/oczen 的恒定匿名虚拟账号同一机制，见 W3-58 共享 auths 认领）。
+const (
+	AnonymousUID      = "chatgpt-anonymous"
+	AnonymousNickname = "匿名通道"
+)
+
+// anonymousAccountInfo 构造匿名虚拟账号的 AccountInfo（accounts.list 恒包含它）。
+func anonymousAccountInfo(region string) meta.AccountInfo {
+	if region = NormalizeRegion(region); region != RegionAnon {
+		region = RegionAnon // 匿名账号只服务匿名实例，前缀恒为 chatgpt-anon
+	}
+	return meta.AccountInfo{
+		UID: AnonymousUID, Nickname: AnonymousNickname, Status: "ok",
+		LoginKind: MethodNone, ChannelID: region, Region: region,
+		Prefixes: []string{region}, AuthFile: AnonymousUID,
+	}
+}
+
 // fallbackModels 是上游模型清单拉不到时的兜底（实测 11 个模型里的稳定子集）。
 // 只用于 `models --list` 与离线场景；能联网时一律以上游为准。
 var fallbackModels = []struct{ Slug, Title string }{
@@ -45,6 +65,7 @@ var fallbackModels = []struct{ Slug, Title string }{
 // params: {"config": {...}, "anon": bool}（anon 由 config 或凭据推断）。
 // 上游清单里的 slug 已带 `chatgpt/` 命名空间前缀（core 的 Router.Resolve 第 ④ 级靠它反查渠道）。
 func (ch *Channel) ModelsList(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
+	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
 	var p struct {
 		UID    string          `json:"uid"`
 		Config json.RawMessage `json:"config"`
@@ -61,17 +82,17 @@ func (ch *Channel) ModelsList(ctx context.Context, params jsonl.RawMessage) (jso
 	if mErr != nil {
 		// 上游拉不到不算失败：回兜底表并在 note 说明（面板不能因为网络抖动变空）
 		for _, m := range fallbackModels {
-			models = append(models, meta.ModelInfo{ID: ModelPrefix + m.Slug, Name: m.Title,
+			models = append(models, meta.ModelInfo{ID: ch.Prefix() + m.Slug, Name: m.Title,
 				Efforts: cgpt.Efforts(), DefaultEffort: cgpt.EffortAuto})
 		}
 		return mustJSON(map[string]any{
-			"models": models, "default": ModelPrefix + "auto",
+			"models": models, "default": ch.Prefix() + "auto",
 			"note": "上游模型清单拉取失败（" + mErr.Error() + "），已回退到内置表",
 		}), nil
 	}
 	for _, m := range upstream {
 		models = append(models, meta.ModelInfo{
-			ID: ModelPrefix + m.Slug, Name: m.Title,
+			ID: ch.Prefix() + m.Slug, Name: m.Title,
 			// 不置 Capabilities：上游没给逐模型能力标记，实测 gpt-5-6 会被静默路由到 gpt-6
 			//
 			// 思考档位（W3-32）：本渠道只有 off|auto|on 三档（free 号 11 个模型的
@@ -82,15 +103,30 @@ func (ch *Channel) ModelsList(ctx context.Context, params jsonl.RawMessage) (jso
 			DefaultEffort: cgpt.EffortAuto,
 		})
 	}
-	out := map[string]any{"models": models, "default": ModelPrefix + "auto"}
+	out := map[string]any{"models": models, "default": ch.Prefix() + "auto"}
 	if c.Anon() {
 		out["note"] = "当前为匿名通道：可用 gpt-6 / gpt-6-mini，不支持生图与参考图"
+	}
+	if ch.Anonymous() {
+		// 匿名实例只暴露上游**真实存在**的模型：其余 slug 会被静默路由到 gpt-6，
+		// 列表里列出来等于骗人（用户选了 gpt-6-t-mini 结果跑的是 gpt-6，实测）。
+		kept := make([]meta.ModelInfo, 0, 4)
+		for _, m := range models {
+			switch strings.TrimPrefix(m.ID, ch.Prefix()) {
+			case "gpt-6", "gpt-6-mini", "auto":
+				kept = append(kept, m)
+			}
+		}
+		out["models"] = kept
+		out["note"] = "匿名通道（无需登录）：仅 gpt-6 / gpt-6-mini / auto 真实可用，" +
+			"不支持生图与参考图，单条约 24K token 上限。要用完整模型与生图请用「ChatGPT」渠道登录账号"
 	}
 	return mustJSON(out), nil
 }
 
 // ConfigSchema 返回 config.json / --config / channel_config 的字段说明。
 func (ch *Channel) ConfigSchema(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
+	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
 	return mustJSON(map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -107,6 +143,11 @@ func (ch *Channel) ConfigSchema(ctx context.Context, params jsonl.RawMessage) (j
 				"description": "codex = 真实网页的 Codex webview 身份（推荐）；legacy = chatgpt2api 那套老网页身份"},
 			"timeout": map[string]any{"type": "integer", "title": "非流式请求超时（秒）", "default": 60,
 				"description": "流式不受此限制（靠 idle 看门狗）；sentinel 每轮预检约 3~6 秒"},
+			"region": map[string]any{"type": "string", "title": "渠道能力面",
+				"enum": []string{ID, RegionAnon}, "default": ID,
+				"description": "chatgpt = 登录通道（用 auths 里的凭据，支持生图/完整模型）；" +
+					"chatgpt-anon = 匿名通道（无需凭据，仅 gpt-6/gpt-6-mini，不支持生图）。" +
+					"两者是不同渠道实例，模型前缀也不同（chatgpt/ 与 chatgpt-anon/）"},
 			"anon": map[string]any{"type": "boolean", "title": "强制匿名", "default": false,
 				"description": "忽略本地凭据走匿名通道（对话/搜索可用，生图与参考图不可用）"},
 			"debug": map[string]any{"type": "boolean", "title": "调试日志", "default": false,
@@ -118,14 +159,25 @@ func (ch *Channel) ConfigSchema(ctx context.Context, params jsonl.RawMessage) (j
 	}), nil
 }
 
-// AccountsList 列举 auths 目录全部凭据（离线，不碰网络）。
+// AccountsList 列举账号：恒定包含匿名虚拟账号，其后是 auths 目录里的真实凭据（离线，不碰网络）。
 func (ch *Channel) AccountsList(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
+	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
 	entries, bad, err := ch.store.List()
 	if err != nil {
 		return nil, errf("server", "channel", "读取 auths 失败: %v", err)
 	}
-	accounts := make([]meta.AccountInfo, 0, len(entries))
+	// 账号清单按渠道实例**分区**（W3-75）：
+	//   - 匿名实例（region=chatgpt-anon）：只有匿名虚拟账号，不看 auths；
+	//   - 登录实例（region=chatgpt）：只有真实凭据，**不含**匿名账号
+	//     （否则登录渠道在没凭据时也能跑，用户以为在用自己账号）。
+	accounts := make([]meta.AccountInfo, 0, len(entries)+1)
+	if ch.Anonymous() {
+		accounts = append(accounts, anonymousAccountInfo(ch.RegionName()))
+	}
 	for _, e := range entries {
+		if ch.Anonymous() {
+			break // 匿名实例不列真实凭据
+		}
 		status := "ok"
 		switch {
 		case e.Cred.AccessExpired():
@@ -136,15 +188,16 @@ func (ch *Channel) AccountsList(ctx context.Context, params jsonl.RawMessage) (j
 		accounts = append(accounts, meta.AccountInfo{
 			UID: e.Cred.UserID, Nickname: e.Cred.Nickname, Status: status,
 			LoginKind: MethodWeb, ExpiresAt: expText(e.Cred.ExpiresAt),
-			ChannelID: ID, Region: ID, Prefixes: []string{ID}, AuthFile: e.Name,
+			ChannelID: ch.RegionName(), Region: ch.RegionName(),
+			Prefixes: []string{ch.RegionName()}, AuthFile: e.Name,
 		})
 	}
 	out := map[string]any{"accounts": accounts}
 	if len(bad) > 0 {
 		out["bad_files"] = bad
 	}
-	if len(accounts) == 0 {
-		out["note"] = "auths 目录为空：当前只能用匿名通道（对话/搜索可用，生图不可用）"
+	if !ch.Anonymous() && len(entries) == 0 {
+		out["note"] = "暂无登录凭据。想免登录使用请改用「ChatGPT 匿名」渠道（对话/搜索可用，生图不可用）"
 	}
 	return mustJSON(out), nil
 }
@@ -153,6 +206,7 @@ func (ch *Channel) AccountsList(ctx context.Context, params jsonl.RawMessage) (j
 //
 // params: {auth_file|uid}。匿名通道回空数组并说明。
 func (ch *Channel) AccountsResourceDetail(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
+	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
 	var p struct {
 		AuthFile string          `json:"auth_file"`
 		UID      string          `json:"uid"`
@@ -202,12 +256,16 @@ func (ch *Channel) AccountsResourceDetail(ctx context.Context, params jsonl.RawM
 //
 // 只回事实（expires_at / 昵称），**绝不回 token**（W3-19 凭据绝不过 IPC）。
 func (ch *Channel) AccountsRefresh(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
+	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
 	var p struct {
 		AuthFile string          `json:"auth_file"`
 		UID      string          `json:"uid"`
 		Config   json.RawMessage `json:"config"`
 	}
 	_ = json.Unmarshal(params, &p)
+	if p.UID == AnonymousUID || p.AuthFile == AnonymousUID {
+		return mustJSON(map[string]any{"ok": true, "message": "匿名通道无需刷新（无凭据，恒定可用）"}), nil
+	}
 	name := p.AuthFile
 	if name == "" && p.UID != "" {
 		if e, err := ch.store.FindByUID(p.UID); err == nil {
@@ -271,11 +329,15 @@ func expText(unix int64) string {
 
 // AccountsRemove 删除凭据文件。params: {auth_file|uid}。
 func (ch *Channel) AccountsRemove(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
+	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
 	var p struct {
 		AuthFile string `json:"auth_file"`
 		UID      string `json:"uid"`
 	}
 	_ = json.Unmarshal(params, &p)
+	if p.UID == AnonymousUID || p.AuthFile == AnonymousUID {
+		return nil, errf("bad_params", "request", "匿名通道是虚拟账号（无凭据文件），无需删除")
+	}
 	name := p.AuthFile
 	if name == "" && p.UID != "" {
 		e, err := ch.store.FindByUID(p.UID)
@@ -297,7 +359,24 @@ func (ch *Channel) AccountsRemove(ctx context.Context, params jsonl.RawMessage) 
 
 // AuthMethods 本渠道两种方式：粘贴 web 凭据（form）与匿名（none）。
 func (ch *Channel) AuthMethods(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
-	methods := []authflow.Method{
+	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
+	return mustJSON(authflow.MethodsResult{Region: ID, Methods: authMethodsRaw(),
+		Note: "本渠道没有 refresh_token：web 凭据续期只靠 GET /api/auth/session（业务请求不续期）"}), nil
+}
+
+// MethodFields 返回指定方式的 Forms 字段（auth.begin 直接回带，免前端再跑一次 auth.methods）。
+func MethodFields(method string) map[string]any {
+	for _, m := range authMethodsRaw() {
+		if m.ID == method {
+			return m.Fields
+		}
+	}
+	return nil
+}
+
+// authMethodsRaw 本渠道支持的全部登录方式（auth.methods 与 auth.begin 共用一份）。
+func authMethodsRaw() []authflow.Method {
+	return []authflow.Method{
 		{
 			ID: MethodWeb, Type: authflow.TypeForm, Label: "粘贴浏览器凭据", Default: true, Region: ID,
 			Description: "在浏览器登录 chatgpt.com 后，从 DevTools 任意 /backend-api 请求里复制 " +
@@ -321,8 +400,6 @@ func (ch *Channel) AuthMethods(ctx context.Context, params jsonl.RawMessage) (js
 				"限制：单条约 24K token 或 122.9K 字符（双上限）、模型只真实存在 gpt-6 / gpt-6-mini。",
 		},
 	}
-	return mustJSON(authflow.MethodsResult{Region: ID, Methods: methods,
-		Note: "本渠道没有 refresh_token：web 凭据续期只靠 GET /api/auth/session（业务请求不续期）"}), nil
 }
 
 // flowParams auth.* 的统一入参。
@@ -337,19 +414,11 @@ type flowParams struct {
 	Name        string `json:"name"`
 }
 
-// loginFlow 一次登录流程（chatgpt 的 form 范式是同步的：begin 即 waiting_input，
-// finish 直接落盘并成功，没有中间态，所以状态只需存在内存 + 返回体里）。
-type loginFlow struct {
-	ID      string
-	Method  string
-	State   authflow.State
-	Hint    string
-	Error   *authflow.Error
-	Account *authflow.Account
-}
+// loginFlow 定义见 flowstore.go（已落盘）。
 
 // AuthBegin 发起登录：form 与 none 都是同步返回 waiting_input。
 func (ch *Channel) AuthBegin(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
+	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
 	var p flowParams
 	_ = json.Unmarshal(params, &p)
 	if p.Method == "" {
@@ -358,8 +427,10 @@ func (ch *Channel) AuthBegin(ctx context.Context, params jsonl.RawMessage) (json
 	if p.Method != MethodWeb && p.Method != MethodNone {
 		return nil, errf("bad_params", "request", "未知登录方式 %q（支持 %s / %s）", p.Method, MethodWeb, MethodNone)
 	}
-	f := ch.newFlow(p.Method)
-	ch.putFlow(f)
+	f, err := ch.flows.create(p.Method)
+	if err != nil {
+		return nil, errf("server", "channel", "登录流程落盘失败: %v", err)
+	}
 	hint := "把浏览器 DevTools 里的 Cookie 与 access_token 用 auth.finish 提交"
 	if p.Method == MethodNone {
 		hint = "匿名通道无需提交任何凭据，可直接开始对话"
@@ -367,20 +438,22 @@ func (ch *Channel) AuthBegin(ctx context.Context, params jsonl.RawMessage) (json
 	return mustJSON(authflow.BeginResult{
 		FlowID: f.ID, Type: authflow.TypeForm, Method: f.Method,
 		State: string(authflow.StateWaitingInput), Prompt: hint,
-		ExpiresAt: expText(time.Now().Add(30 * time.Minute).Unix()),
+		Fields:    MethodFields(f.Method), // W3-73：form 型必须把表单字段回给前端，否则 UI 里无处可填
+		ExpiresAt: expText(f.ExpiresAt),
 	}), nil
 }
 
 // AuthStatus 查询登录进度。
 func (ch *Channel) AuthStatus(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
+	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
 	var p flowParams
 	_ = json.Unmarshal(params, &p)
 	if p.FlowID == "" {
 		return nil, errf("bad_params", "request", "缺少 flow_id")
 	}
-	f, ok := ch.getFlow(p.FlowID)
+	f, ok := ch.flows.load(p.FlowID)
 	if !ok {
-		return nil, errf("not_found", "request", "登录流程 %s 不存在或已过期（插件无常驻进程，流程不跨进程持久化）", p.FlowID)
+		return nil, errf("not_found", "request", "登录流程 %s 不存在或已过期", p.FlowID)
 	}
 	return mustJSON(authflow.StatusResult{
 		State: f.State, Hint: f.Hint, NextPollMS: 0, Account: f.Account, Error: f.Error,
@@ -391,12 +464,13 @@ func (ch *Channel) AuthStatus(ctx context.Context, params jsonl.RawMessage) (jso
 //
 // form 范式：导入即校验（GET /backend-api/me 零配额探一次），成功才算 success。
 func (ch *Channel) AuthFinish(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
+	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
 	var p flowParams
 	_ = json.Unmarshal(params, &p)
 	if p.FlowID == "" {
 		return nil, errf("bad_params", "request", "缺少 flow_id")
 	}
-	f, ok := ch.getFlow(p.FlowID)
+	f, ok := ch.flows.load(p.FlowID)
 	if !ok {
 		return nil, errf("not_found", "request", "登录流程 %s 不存在或已过期", p.FlowID)
 	}
@@ -414,9 +488,14 @@ func (ch *Channel) AuthFinish(ctx context.Context, params jsonl.RawMessage) (jso
 	}
 
 	if f.Method == MethodNone {
+		a := anonymousAccountInfo(ch.RegionName())
 		f.State, f.Hint = authflow.StateSuccess, "匿名通道已就绪（无需凭据）"
-		ch.putFlow(f)
-		return mustJSON(authflow.StatusResult{State: f.State, Hint: f.Hint}), nil
+		f.Account = &authflow.Account{
+			UID: a.UID, Nickname: a.Nickname, ChannelID: a.ChannelID, Region: a.Region,
+			LoginKind: MethodNone, AuthFile: a.AuthFile,
+		}
+		_ = ch.flows.save(f)
+		return mustJSON(authflow.StatusResult{State: f.State, Hint: f.Hint, Account: f.Account}), nil
 	}
 	if strings.TrimSpace(cookie) == "" {
 		return nil, errf("bad_params", "request", "缺少 cookie（从 DevTools 复制整条 Cookie 头）")
@@ -433,19 +512,27 @@ func (ch *Channel) AuthFinish(ctx context.Context, params jsonl.RawMessage) (jso
 	cred, ierr := c.ImportWeb(cookie, at, name)
 	if ierr != nil {
 		f.State, f.Error = authflow.StateFailed, &authflow.Error{Kind: "bad_params", Message: ierr.Error()}
-		ch.putFlow(f)
+		_ = ch.flows.save(f)
 		return mustJSON(authflow.StatusResult{State: f.State, Error: f.Error}), nil
 	}
-	// 导入即校验：me 是零配额端点，只验证鉴权是否可用
+	// 导入即校验：me 是零配额端点，只验证鉴权是否可用。
+	// **必须先验活再落盘**（W3-73）：早前 ImportWeb 内部就 Save，导致无效凭据也被写入 auths，
+	// 用户看到「登录失败但凭据文件却存在」，下次 accounts.list 还把它当真账号导入。
+	//
+	// **必须先 ApplyCred 再 Me()**（W3-75）：否则 Me() 是不带 Bearer 的匿名请求，
+	// 上游同样回 200（`ua-...` 匿名会话），会被 LoggedIn() 判为「凭据无效」。
+	// 实测：直接在命令行用同一个 token 调 /backend-api/me 是 200 + 正常用户对象，
+	// 而插件里这一步没挂凭据 ⇒ 永远报无效。
+	c.ApplyCred(cred)
 	if _, merr := c.T.Me(); merr != nil {
 		f.State = authflow.StateFailed
 		f.Error = &authflow.Error{Kind: "session_dead", Message: "凭据校验失败（GET /backend-api/me）: " + merr.Error()}
-		ch.putFlow(f)
+		_ = ch.flows.save(f)
 		return mustJSON(authflow.StatusResult{State: f.State, Error: f.Error}), nil
 	}
-	if serr := ch.store.Save(cred.Name, cred); serr != nil {
+	if serr := c.SaveCred(cred, cred.Name); serr != nil {
 		f.State, f.Error = authflow.StateFailed, &authflow.Error{Kind: "server", Message: "凭据落盘失败: " + serr.Error()}
-		ch.putFlow(f)
+		_ = ch.flows.save(f)
 		return mustJSON(authflow.StatusResult{State: f.State, Error: f.Error}), nil
 	}
 	f.State = authflow.StateSuccess
@@ -454,28 +541,30 @@ func (ch *Channel) AuthFinish(ctx context.Context, params jsonl.RawMessage) (jso
 		UID: cred.UserID, Nickname: cred.Nickname, ChannelID: ID, Region: ID,
 		ExpiresAt: expText(cred.ExpiresAt), LoginKind: MethodWeb, AuthFile: cred.Name,
 	}
-	ch.putFlow(f)
+	_ = ch.flows.save(f)
 	return mustJSON(authflow.StatusResult{State: f.State, Hint: f.Hint, Account: f.Account}), nil
 }
 
 // AuthCancel 取消登录。
 func (ch *Channel) AuthCancel(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
+	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
 	var p flowParams
 	_ = json.Unmarshal(params, &p)
 	if p.FlowID == "" {
 		return nil, errf("bad_params", "request", "缺少 flow_id")
 	}
-	f, ok := ch.getFlow(p.FlowID)
+	f, ok := ch.flows.load(p.FlowID)
 	if !ok {
 		return nil, errf("not_found", "request", "登录流程 %s 不存在或已过期", p.FlowID)
 	}
 	f.State, f.Hint = authflow.StateCancelled, "已取消"
-	ch.putFlow(f)
+	_ = ch.flows.save(f)
 	return mustJSON(authflow.StatusResult{State: f.State, Hint: f.Hint}), nil
 }
 
 // StatsGet 返回流水汇总。params: {days 缺省 7}。
 func (ch *Channel) StatsGet(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
+	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
 	var p struct {
 		Days int `json:"days"`
 	}
@@ -493,6 +582,31 @@ func (ch *Channel) StatsGet(ctx context.Context, params jsonl.RawMessage) (jsonl
 }
 
 // ── 配置取值助手（避免各处重复判空） ───────────────────────
+
+// mergeParamsConfig 把 IPC params 里的 `config` 合进 ch.cfg（W3-73）。
+//
+// **这一步不能省**：core 是渠道路由与代理的权威，渠道配置只经 IPC 下发；
+// 而插件 `--data` 是共享数据根，它的 `config.json` 里根本没有 core 段的 proxy。
+// 历史教训（陷阱 20 同类）：只读本地 config.json 的路径会在 core 配了代理时
+// 仍直连上游——表现是「对话能用、登录不能」（因为登录走的是另一条分支）。
+// 只合并非空字符串键，避免把本地配置洗成空值。
+func (ch *Channel) mergeParamsConfig(params jsonl.RawMessage) {
+	var p struct {
+		Config map[string]any `json:"config"`
+	}
+	if len(params) == 0 || json.Unmarshal(params, &p) != nil || len(p.Config) == 0 {
+		return
+	}
+	if ch.cfg == nil {
+		ch.cfg = map[string]any{}
+	}
+	for k, v := range p.Config {
+		if s, ok := v.(string); ok && s == "" {
+			continue // 空串视为未设置，不覆盖本地值
+		}
+		ch.cfg[k] = v
+	}
+}
 
 func (ch *Channel) baseOr() string {
 	if ch.Base != "" {

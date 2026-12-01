@@ -88,27 +88,27 @@ func NewWindow(e Env) any {
 		"orientation": map[string]any{"type": "landscape-primary", "angle": float64(0)},
 	}
 	w["document"] = map[string]any{
-		"body":        map[string]any{"clientWidth": float64(e.ScreenW), "clientHeight": float64(e.ScreenH - 40), "tagName": "BODY"},
+		"body":            map[string]any{"clientWidth": float64(e.ScreenW), "clientHeight": float64(e.ScreenH - 40), "tagName": "BODY"},
 		"documentElement": map[string]any{"clientWidth": float64(e.ScreenW), "clientHeight": float64(e.ScreenH - 40), "tagName": "HTML"},
-		"title":       "ChatGPT",
-		"URL":         "https://chatgpt.com/",
-		"referrer":    "",
-		"cookie":      "",
-		"readyState":  "complete",
-		"hidden":      false,
+		"title":           "ChatGPT",
+		"URL":             "https://chatgpt.com/",
+		"referrer":        "",
+		"cookie":          "",
+		"readyState":      "complete",
+		"hidden":          false,
 		"visibilityState": "visible",
 		"characterSet":    "UTF-8",
 		"compatMode":      "CSS1Compat",
 		"scripts": []any{ // 首页 bundle 动态插入的 sentinel sdk（挑战程序按正则找版本号）
 			map[string]any{"src": "https://chatgpt.com/sentinel/20260219f9f6/sdk.js"},
 		},
-		"createElement":   func(a ...any) any { return newElement(jsStr(arg(a, 0)), e) },
-		"getElementById":  func(a ...any) any { return newElement("div", e) },
-		"querySelector":   func(a ...any) any { return newElement("div", e) },
-		"querySelectorAll": func(a ...any) any { return []any{} },
+		"createElement":        func(a ...any) any { return newElement(jsStr(arg(a, 0)), e) },
+		"getElementById":       func(a ...any) any { return newElement("div", e) },
+		"querySelector":        func(a ...any) any { return newElement("div", e) },
+		"querySelectorAll":     func(a ...any) any { return []any{} },
 		"getElementsByTagName": func(a ...any) any { return []any{} },
-		"createTextNode":  func(a ...any) any { return map[string]any{"textContent": jsStr(arg(a, 0))} },
-		"hasFocus":        func(a ...any) any { return true },
+		"createTextNode":       func(a ...any) any { return map[string]any{"textContent": jsStr(arg(a, 0))} },
+		"hasFocus":             func(a ...any) any { return true },
 	}
 	w["history"] = map[string]any{"length": float64(2), "state": nil, "scrollRestoration": "auto"}
 	w["location"] = map[string]any{
@@ -123,28 +123,28 @@ func NewWindow(e Env) any {
 			}
 			return nil
 		},
-		"setItem":   func(a ...any) any { store[jsStr(arg(a, 0))] = jsStr(arg(a, 1)); return undef },
+		"setItem":    func(a ...any) any { store[jsStr(arg(a, 0))] = jsStr(arg(a, 1)); return undef },
 		"removeItem": func(a ...any) any { delete(store, jsStr(arg(a, 0))); return undef },
-		"clear":     func(a ...any) any { store = map[string]any{}; return undef },
-		"key":       func(a ...any) any { return nil },
-		"length":    float64(0),
+		"clear":      func(a ...any) any { store = map[string]any{}; return undef },
+		"key":        func(a ...any) any { return nil },
+		"length":     float64(0),
 	}
 	w["sessionStorage"] = w["localStorage"]
 	w["performance"] = map[string]any{
-		"now":          func(a ...any) any { return float64(time.Now().UnixNano()) / 1e6 },
-		"timeOrigin":   float64(time.Now().UnixMilli()),
-		"memory":       map[string]any{"jsHeapSizeLimit": e.HeapLimit, "usedJSHeapSize": float64(3.2e7), "totalJSHeapSize": float64(5.6e7)},
+		"now":              func(a ...any) any { return float64(time.Now().UnixNano()) / 1e6 },
+		"timeOrigin":       float64(time.Now().UnixMilli()),
+		"memory":           map[string]any{"jsHeapSizeLimit": e.HeapLimit, "usedJSHeapSize": float64(3.2e7), "totalJSHeapSize": float64(5.6e7)},
 		"getEntriesByType": func(a ...any) any { return []any{} },
 	}
 	w["Math"] = map[string]any{
-		"abs":   func(a ...any) any { return math.Abs(jsNum(arg(a, 0))) },
-		"floor": func(a ...any) any { return math.Floor(jsNum(arg(a, 0))) },
-		"ceil":  func(a ...any) any { return math.Ceil(jsNum(arg(a, 0))) },
-		"round": func(a ...any) any { return math.Round(jsNum(arg(a, 0))) },
-		"max":   func(a ...any) any { return math.Max(jsNum(arg(a, 0)), jsNum(arg(a, 1))) },
-		"min":   func(a ...any) any { return math.Min(jsNum(arg(a, 0)), jsNum(arg(a, 1))) },
-		"pow":   func(a ...any) any { return math.Pow(jsNum(arg(a, 0)), jsNum(arg(a, 1))) },
-		"sqrt":  func(a ...any) any { return math.Sqrt(jsNum(arg(a, 0))) },
+		"abs":    func(a ...any) any { return math.Abs(jsNum(arg(a, 0))) },
+		"floor":  func(a ...any) any { return math.Floor(jsNum(arg(a, 0))) },
+		"ceil":   func(a ...any) any { return math.Ceil(jsNum(arg(a, 0))) },
+		"round":  func(a ...any) any { return math.Round(jsNum(arg(a, 0))) },
+		"max":    func(a ...any) any { return math.Max(jsNum(arg(a, 0)), jsNum(arg(a, 1))) },
+		"min":    func(a ...any) any { return math.Min(jsNum(arg(a, 0)), jsNum(arg(a, 1))) },
+		"pow":    func(a ...any) any { return math.Pow(jsNum(arg(a, 0)), jsNum(arg(a, 1))) },
+		"sqrt":   func(a ...any) any { return math.Sqrt(jsNum(arg(a, 0))) },
 		"random": func(a ...any) any { return rand.Float64() },
 		"PI":     math.Pi,
 		"E":      math.E,
@@ -184,7 +184,7 @@ func NewWindow(e Env) any {
 	}
 	// Object.create(proto)：返回一个新的空对象
 	w["Object"] = map[string]any{
-		"create":  func(a ...any) any { return map[string]any{} },
+		"create": func(a ...any) any { return map[string]any{} },
 		"keys": func(a ...any) any {
 			out := []any{}
 			if m, ok := arg(a, 0).(map[string]any); ok {
@@ -226,11 +226,14 @@ func NewWindow(e Env) any {
 		},
 	}
 	w["JSON"] = map[string]any{
-		"parse":      func(a ...any) any { var out any; _ = json.Unmarshal([]byte(jsStr(arg(a, 0))), &out); return out },
-		"stringify":  func(a ...any) any { b, _ := json.Marshal(jsonable(arg(a, 0))); return string(b) },
+		"parse":     func(a ...any) any { var out any; _ = json.Unmarshal([]byte(jsStr(arg(a, 0))), &out); return out },
+		"stringify": func(a ...any) any { b, _ := json.Marshal(jsonable(arg(a, 0))); return string(b) },
 	}
 	w["Number"] = map[string]any{
-		"parseInt":   func(a ...any) any { f, _ := strconv.ParseFloat(strings.TrimSpace(jsStr(arg(a, 0))), 64); return math.Trunc(f) },
+		"parseInt": func(a ...any) any {
+			f, _ := strconv.ParseFloat(strings.TrimSpace(jsStr(arg(a, 0))), 64)
+			return math.Trunc(f)
+		},
 		"parseFloat": func(a ...any) any { f, _ := strconv.ParseFloat(strings.TrimSpace(jsStr(arg(a, 0))), 64); return f },
 		"isNaN":      func(a ...any) any { return math.IsNaN(jsNum(arg(a, 0))) },
 		"isFinite":   func(a ...any) any { f := jsNum(arg(a, 0)); return !math.IsInf(f, 0) && !math.IsNaN(f) },
@@ -296,7 +299,6 @@ func newUUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-
 // newElement 构造一个最小的 DOM 元素（挑战程序主要用它取 WebGL 指纹）
 func newElement(tag string, e Env) any {
 	el := map[string]any{
@@ -318,10 +320,10 @@ func newElement(tag string, e Env) any {
 			return map[string]any{"x": float64(0), "y": float64(0), "width": float64(300), "height": float64(150),
 				"top": float64(0), "left": float64(0), "right": float64(300), "bottom": float64(150)}
 		},
-		"appendChild":  func(a ...any) any { return arg(a, 0) },
-		"removeChild":  func(a ...any) any { return arg(a, 0) },
-		"setAttribute": func(a ...any) any { return undef },
-		"getAttribute": func(a ...any) any { return nil },
+		"appendChild":         func(a ...any) any { return arg(a, 0) },
+		"removeChild":         func(a ...any) any { return arg(a, 0) },
+		"setAttribute":        func(a ...any) any { return undef },
+		"getAttribute":        func(a ...any) any { return nil },
 		"addEventListener":    func(a ...any) any { return undef },
 		"removeEventListener": func(a ...any) any { return undef },
 		"toDataURL":           func(a ...any) any { return "data:image/png;base64,iVBORw0KGgo=" },
@@ -349,7 +351,7 @@ func newGLContext(e Env) any {
 			}
 			return nil
 		},
-		"getExtension": func(a ...any) any { return map[string]any{} },
+		"getExtension":           func(a ...any) any { return map[string]any{} },
 		"getSupportedExtensions": func(a ...any) any { return []any{} },
 		"getShaderPrecisionFormat": func(a ...any) any {
 			return map[string]any{"precision": float64(23), "rangeMin": float64(127), "rangeMax": float64(127)}

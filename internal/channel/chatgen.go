@@ -73,13 +73,21 @@ func lastUserPrompt(msgs []chat.ChatMessage) string {
 // chatgpt 的模型清单不可信（gpt-5-6 / gpt-5-3-mini / auto 都会被静默路由到 gpt-6），
 // 所以这里**不校验**模型是否存在，原样透传给上游，由上游裁决；
 // 真实路由结果只有 server_ste_metadata.model_slug 能证实。
-func ResolveModel(model string) (slug string, ok bool) {
+func ResolveModel(model string) (slug string, ok bool) { return ResolveModelFor(model, ID) }
+
+// ResolveModelFor 是按**本渠道实例前缀**校验的版本（W3-75）。
+//
+// 必须按实例前缀而不是插件 ID 校验：匿名实例的前缀是 `chatgpt-anon/`，
+// 若错用 `chatgpt/` 判定，匿名实例会拒掉自己的模型（或更糟：接受登录实例的模型名，
+// 再由上游静默路由，用户以为匿名能生图）。
+func ResolveModelFor(model, region string) (slug string, ok bool) {
+	region = NormalizeRegion(region)
 	if model == "" {
 		return "auto", true
 	}
 	if i := strings.Index(model, "/"); i >= 0 {
-		if model[:i] != ID {
-			return "", false // 非本渠道前缀 → 调用方报 model_blocked
+		if model[:i] != region {
+			return "", false // 非本实例前缀 → 调用方报 model_blocked
 		}
 		return model[i+1:], true
 	}
@@ -141,6 +149,34 @@ func (ch *Channel) ChatGenerate(ctx context.Context, params jsonl.RawMessage, em
 		Anon:           c.Anon(),
 	}
 
+	// 多轮续接（W3-74）：调用方（core）是无状态的，不保证带 conversation_id。
+	//
+	// **匿名链路不做续接**：`/backend-anon/conversation` 的请求体根本没有
+	// conversation_id 字段（上游匿名通道无会话概念，实测），注入了也不生效；
+	// 记进去只会让链里堆一批无效条目。所以只在有凭据时启用。
+	//
+	// 用「除最后一条之外的全部消息」的指纹去链里找上一轮的续接点：
+	//   - 命中 ⇒ 带上 conversation_id + parent_message_id，上游接着上一轮说；
+	//   - 未命中（首轮 / 客户端裁掉历史 / 换号）⇒ 安静新建会话，绝不回 4xx。
+	//
+	// 只有在调用方**没显式**给 conversation_id 时才用链：显式给的那是权威。
+	var convKey string
+	if req.ConversationID == "" && !c.Anon() {
+		prefix := historyPrefix(req.Messages)
+		convKey = cgpt.FingerprintMessages(c.AccountKey(), prefix)
+		if ent, ok := ch.convChain.Lookup(convKey); ok {
+			creq.ConversationID = ent.ConvID
+			// 哨兵值 ⇒ 先留空，让 Chat 层走 resolveParent 回查会话叶子；
+			// 空值会在 parentOf() 里退回 client-created-root（上游自己开新分支）。
+			if ent.ParentID != cgpt.ParentResolveSentinel {
+				creq.ParentMsgID = ent.ParentID
+			}
+			if c.Cfg.Debug {
+				_ = emit("item", map[string]any{"step": "convchain", "detail": "命中前缀链，续接会话 " + ent.ConvID})
+			}
+		}
+	}
+
 	var lastText, lastReasoning string
 	terminated := false
 	fail := func(e *jsonl.ErrObj) (json.RawMessage, *jsonl.ErrObj) {
@@ -190,6 +226,35 @@ func (ch *Channel) ChatGenerate(ctx context.Context, params jsonl.RawMessage, em
 		_ = emit("text.delta", map[string]string{"content": tail})
 	}
 
+	// 把本轮续接点落进前缀链（W3-74）。
+	//
+	// **键 = 本轮请求的全部消息（含最后一条 user）+ 本轮回复正文**，而不是
+	// 「前缀 + 回复」——因为下一轮查链时算的是「除最后一条 user 之外的全部分」：
+	// 它恰好就是「本轮全部消息 + 本轮回复」。两边口径必须逐字一致，否则永远命不中
+	// （实测踩过：首轮只有一条 user，前缀为空 ⇒ 写进去的键与下一轮查的键差一条消息）。
+	//
+	// 只有走到这里（流正常收尾、未截断）才记：截断/失败的一轮绝不能当续接点。
+	// convKey 为空 = 调用方显式给了 conversation_id，不归链管。
+	//
+	// parentID 取不到时**存空串以外的哨兵**：上游流式回复只给 conversation_id，
+	// assistant 消息 id 常拿不到（实测为空），于是 ParentUsed 是
+	// "client-created-root"。不能因此放弃整条链——那样多轮永远摸不上；
+	// 改为用 ParentResolveSentinel 标记，下一轮命中后会走 resolveParent 回查会话叶子
+	// （零配额 GET，见 chat.go 的注释）。
+	if convKey != "" && res.Turn.ConversationID != "" && !c.Anon() {
+		parent := res.Turn.AssistantID
+		if parent == "" {
+			parent = cgpt.ParentResolveSentinel // 下一轮触发 resolveParent 回查
+		}
+		through := make([]cgpt.HistoryMsg, 0, len(req.Messages)+1)
+		for _, m := range req.Messages {
+			through = append(through, cgpt.HistoryMsg{Role: m.Role, Text: msgText(m)})
+		}
+		through = append(through, cgpt.HistoryMsg{Role: "assistant", Text: res.Turn.Text})
+		ch.convChain.Put(cgpt.FingerprintMessages(c.AccountKey(), through),
+			res.Turn.ConversationID, parent)
+	}
+
 	// 正常收尾：finish_reason → usage → completed（终止只一次）
 	_ = emit("finish_reason", map[string]string{"reason": "stop"})
 	timeMs := time.Since(start).Milliseconds()
@@ -235,7 +300,7 @@ func (ch *Channel) ChatGenerate(ctx context.Context, params jsonl.RawMessage, em
 		out["limits"] = res.Turn.Limits
 	}
 	ch.Record(stat.Record{
-		Kind: "chat", Account: req.AccountUID, Model: ModelPrefix + slug, OK: true,
+		Kind: "chat", Account: req.AccountUID, Model: ch.Prefix() + slug, OK: true,
 		TimeMs: int(timeMs), FirstTokenMs: int(res.Turn.FirstTokenMs),
 		PromptTokens: -1, CompletionTokens: -1, TotalTokens: -1, CachedTokens: -1,
 	})
@@ -258,4 +323,58 @@ func mapClientErr(err error) *jsonl.ErrObj {
 		}
 	}
 	return e
+}
+
+// msgText 提取一条消息的纯文本（与 lastUserPrompt 同口径，但支持所有角色）。
+//
+// 前端/客户端重放历史时同一段文本可能写成 `content:"…"` 或
+// `content:[{type:"text",text:"…"}]`；不统一就会让前缀指纹永远不命中。
+func msgText(m chat.ChatMessage) string {
+	switch c := m.Content.(type) {
+	case string:
+		return strings.TrimSpace(c)
+	case []any:
+		var b strings.Builder
+		for _, p := range c {
+			if pm, ok := p.(map[string]any); ok && pm["type"] == "text" {
+				if s, ok := pm["text"].(string); ok {
+					b.WriteString(s)
+				}
+			}
+		}
+		return strings.TrimSpace(b.String())
+	case nil:
+		return ""
+	default:
+		if raw, err := json.Marshal(c); err == nil {
+			var s string
+			if json.Unmarshal(raw, &s) == nil {
+				return strings.TrimSpace(s)
+			}
+		}
+		return ""
+	}
+}
+
+// historyPrefix 返回「除最后一条 user 之外」的规范化历史（前缀链的键）。
+//
+// 为什么要排除最后一条：它就是本轮的新提问；而下一轮客户端重放历史时，
+// 本轮提问会变成「前缀」的一部分，本轮回复则插在它后面。所以键的口径必须与
+// 「下一轮看到的历史前缀」一致（见 convchain.go 顶部说明）。
+func historyPrefix(msgs []chat.ChatMessage) []cgpt.HistoryMsg {
+	lastUser := -1
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			lastUser = i
+			break
+		}
+	}
+	out := make([]cgpt.HistoryMsg, 0, len(msgs))
+	for i, m := range msgs {
+		if i == lastUser {
+			continue
+		}
+		out = append(out, cgpt.HistoryMsg{Role: m.Role, Text: msgText(m)})
+	}
+	return out
 }

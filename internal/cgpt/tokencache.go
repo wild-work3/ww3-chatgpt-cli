@@ -40,8 +40,8 @@ type tokenCache struct {
 	ReqToken   string `json:"req_token"`
 	Proof      string `json:"proof"`
 	Turnstile  string `json:"turnstile"`
-	FetchedAt  int64  `json:"fetched_at"`   // Unix 秒（预取时刻）
-	TokenTTL   int64  `json:"token_ttl"`    // 上游给的名义 TTL
+	FetchedAt  int64  `json:"fetched_at"` // Unix 秒（预取时刻）
+	TokenTTL   int64  `json:"token_ttl"`  // 上游给的名义 TTL
 	DXOps      int    `json:"dx_ops"`
 	DXAlias    int    `json:"dx_alias"`
 	VMSteps    int    `json:"vm_steps"`

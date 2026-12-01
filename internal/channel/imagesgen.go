@@ -42,8 +42,8 @@ type imageRef struct {
 type imagesParams struct {
 	Prompt         string          `json:"prompt"`
 	N              int             `json:"n"`
-	Size           string          `json:"size"`           // "WxH" | "auto"
-	AspectRatio    string          `json:"aspect_ratio"`   // "w:h"，优先于 size
+	Size           string          `json:"size"`            // "WxH" | "auto"
+	AspectRatio    string          `json:"aspect_ratio"`    // "w:h"，优先于 size
 	ResponseFormat string          `json:"response_format"` // b64_json|url，缺省 b64_json
 	Images         []imageRef      `json:"images"`          // 0~N 张参考图
 	UID            string          `json:"uid"`
@@ -52,12 +52,12 @@ type imagesParams struct {
 
 // imageEntry 是 result.data 的一项（OpenAI 兼容形状）。
 type imageEntry struct {
-	URL          string `json:"url,omitempty"`
-	B64JSON      string `json:"b64_json,omitempty"`
-	MimeType     string `json:"mime_type,omitempty"`
-	Width        int    `json:"width,omitempty"`
-	Height       int    `json:"height,omitempty"`
-	Index        int    `json:"index"`
+	URL           string `json:"url,omitempty"`
+	B64JSON       string `json:"b64_json,omitempty"`
+	MimeType      string `json:"mime_type,omitempty"`
+	Width         int    `json:"width,omitempty"`
+	Height        int    `json:"height,omitempty"`
+	Index         int    `json:"index"`
 	RevisedPrompt string `json:"revised_prompt,omitempty"`
 	// Pointer 是上游原始指针（sediment://file_…），便于排障
 	Pointer string `json:"asset_pointer,omitempty"`
@@ -65,6 +65,7 @@ type imageEntry struct {
 
 // ImagesGenerate 处理 images.generate。
 func (ch *Channel) ImagesGenerate(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
+	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
 	start := time.Now()
 	var p imagesParams
 	if err := json.Unmarshal(params, &p); err != nil {
@@ -125,7 +126,7 @@ func (ch *Channel) ImagesGenerate(ctx context.Context, params jsonl.RawMessage) 
 			return nil, mapClientErr(uerr)
 		}
 		atts = append(atts, *up)
-		ch.Record(stat.Record{Kind: "image", Account: p.UID, Model: ModelPrefix + "image", OK: true,
+		ch.Record(stat.Record{Kind: "image", Account: p.UID, Model: ch.Prefix() + "image", OK: true,
 			PromptTokens: -1, CompletionTokens: -1, TotalTokens: -1, CachedTokens: -1})
 	}
 
@@ -209,8 +210,8 @@ func (ch *Channel) ImagesGenerate(ctx context.Context, params jsonl.RawMessage) 
 	if note != "" {
 		out["note"] = note
 	}
-	ch.Record(stat.Record{Kind: "image", Account: p.UID, Model: ModelPrefix + "image", OK: true,
-		TimeMs: int(time.Since(start).Milliseconds()),
+	ch.Record(stat.Record{Kind: "image", Account: p.UID, Model: ch.Prefix() + "image", OK: true,
+		TimeMs:       int(time.Since(start).Milliseconds()),
 		PromptTokens: -1, CompletionTokens: -1, TotalTokens: -1, CachedTokens: -1})
 	return mustJSON(out), nil
 }

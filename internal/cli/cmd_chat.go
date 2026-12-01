@@ -1,9 +1,12 @@
 // cmd_chat.go —— 对话与生图的便利命令。
 //
 // chat   ：直连内核流式（chatgpt-cli JSONL 事件流，与 glm2cli 的 event.go 同构）；
-//          每轮先发 item{step:"sentinel"}，因为 sentinel 预检天然要 3~6 秒。
+//
+//	每轮先发 item{step:"sentinel"}，因为 sentinel 预检天然要 3~6 秒。
+//
 // images ：生图，内部 spawn 自身 call 走真实 IPC（PLUGIN_CLI §4：自定义命令一律
-//          复用 call 契约路径，不许有 CLI 专用捷径）。
+//
+//	复用 call 契约路径，不许有 CLI 专用捷径）。
 package cli
 
 import (
@@ -79,7 +82,7 @@ func runChat(prompt, cid, parent, model, title string, dryRun, search bool, effo
 			"dx_unknown": sen.DXUnknown, "vm_steps": sen.VMSteps, "vm_ms": sen.VMElapsedMs,
 			"pow_ms": sen.PowElapsed, "req_token_len": len(sen.ReqToken),
 			"turnstile_len": len(sen.Turnstile),
-			"home_ms": sen.HomeMs, "prepare_ms": sen.PrepareMs, "finalize_ms": sen.FinalizeMs,
+			"home_ms":       sen.HomeMs, "prepare_ms": sen.PrepareMs, "finalize_ms": sen.FinalizeMs,
 			"home_cached": sen.HomeCached, "scripts_n": len(sen.Home.Scripts), "html_size": sen.Home.HTMLSize,
 			"token_ttl_s": sen.TokenTTL, "token_expire": sen.TokenExpire,
 			"token_cached": sen.TokenCached, "cache_age_s": sen.CacheAgeSec,
@@ -208,17 +211,17 @@ func runChat(prompt, cid, parent, model, title string, dryRun, search bool, effo
 		Model: res.Turn.ModelSlug, ConversationID: res.Turn.ConversationID, MessageID: res.Turn.AssistantID})
 	// 额度与真实路由：这是 chatgpt 唯一能拿到的「用量」事实
 	if res.Turn.PlanType != "" || len(res.Turn.Limits) > 0 {
-			e.result("chat", map[string]any{
+		e.result("chat", map[string]any{
 			"conversation_id": res.Turn.ConversationID, "message_id": res.Turn.AssistantID,
 			"model": res.Turn.ModelSlug, "plan_type": res.Turn.PlanType,
 			"search": res.Turn.Search, "tool_name": res.Turn.ToolName,
 			// thinking：turn_use_case 是上游确认「本轮真的走了思考」的唯一客观证据。
 			// effort 回显请求档位；thought 是**实际**是否出了 CoT（两者可以不一致，
 			// 契约是 hint 级：on 不保证有、off 不保证无）。
-			"effort":           cgpt.NormalizeEffort(effort),
-			"turn_use_case":    res.Turn.TurnUseCase, "cot_version": res.Turn.CotVersion,
+			"effort":        cgpt.NormalizeEffort(effort),
+			"turn_use_case": res.Turn.TurnUseCase, "cot_version": res.Turn.CotVersion,
 			"thought":          len(res.Turn.Reasoning) > 0,
-			"reasoning_chars": len([]rune(res.Turn.Reasoning)),
+			"reasoning_chars":  len([]rune(res.Turn.Reasoning)),
 			"reasoning_titles": res.Turn.ReasoningTitles,
 			"reasoning_recap":  res.Turn.ReasoningRecap,
 			"frames":           res.Turn.Frames, "elapsed_ms": time.Since(t0).Milliseconds(),
@@ -237,10 +240,10 @@ func runChat(prompt, cid, parent, model, title string, dryRun, search bool, effo
 	} else {
 		e.result("chat", map[string]any{"conversation_id": res.Turn.ConversationID,
 			"message_id": res.Turn.AssistantID, "model": res.Turn.ModelSlug,
-			"effort": cgpt.NormalizeEffort(effort),
+			"effort":        cgpt.NormalizeEffort(effort),
 			"turn_use_case": res.Turn.TurnUseCase, "cot_version": res.Turn.CotVersion,
 			"thought":          len(res.Turn.Reasoning) > 0,
-			"reasoning_chars": len([]rune(res.Turn.Reasoning)),
+			"reasoning_chars":  len([]rune(res.Turn.Reasoning)),
 			"reasoning_titles": res.Turn.ReasoningTitles,
 			"reasoning_recap":  res.Turn.ReasoningRecap})
 	}
@@ -287,7 +290,7 @@ func cgptStatRecord(model string, ok bool, err error, start time.Time, cf *commo
 		m = "chatgpt/" + m
 	}
 	return stat.Record{Kind: "chat", Account: *cf.auth, Model: m, OK: ok, ErrKind: kind,
-		TimeMs: int(time.Since(start).Milliseconds()),
+		TimeMs:       int(time.Since(start).Milliseconds()),
 		PromptTokens: -1, CompletionTokens: -1, TotalTokens: -1, CachedTokens: -1}
 }
 

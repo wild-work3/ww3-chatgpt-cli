@@ -22,15 +22,15 @@ import (
 
 // Config 是内核层配置（来自 CLI 开关或 IPC 的 channel_config）。
 type Config struct {
-	DataDir   string `json:"-"`
-	AuthName  string `json:"auth,omitempty"`
-	BaseURL   string `json:"base_url,omitempty"`
-	Proxy     string `json:"proxy,omitempty"`
-	Timeout   int    `json:"timeout,omitempty"`
-	Profile   string `json:"tls_profile,omitempty"`
-	Identity  string `json:"identity,omitempty"`
-	Insecure  bool   `json:"insecure,omitempty"`
-	Debug     bool   `json:"debug,omitempty"`
+	DataDir  string `json:"-"`
+	AuthName string `json:"auth,omitempty"`
+	BaseURL  string `json:"base_url,omitempty"`
+	Proxy    string `json:"proxy,omitempty"`
+	Timeout  int    `json:"timeout,omitempty"`
+	Profile  string `json:"tls_profile,omitempty"`
+	Identity string `json:"identity,omitempty"`
+	Insecure bool   `json:"insecure,omitempty"`
+	Debug    bool   `json:"debug,omitempty"`
 	// 以下三项允许把凭据直接写在 channel_config 里（core 场景一般不这么用）
 	AccessToken string            `json:"access_token,omitempty"`
 	Cookies     map[string]string `json:"cookies,omitempty"`
@@ -65,14 +65,14 @@ func Open(cfg Config) (*Client, error) {
 	anon := cred == nil
 
 	t := &Transport{
-		Base:      cfg.BaseURL,
-		Profile:   cfg.Profile,
-		Identity:  cfg.Identity,
-		Proxy:     cfg.Proxy,
-		Debug:     cfg.Debug,
-		Insecure:  cfg.Insecure,
-		DataDir:   cfg.DataDir,
-		Prefetch:  cfg.Prefetch,
+		Base:       cfg.BaseURL,
+		Profile:    cfg.Profile,
+		Identity:   cfg.Identity,
+		Proxy:      cfg.Proxy,
+		Debug:      cfg.Debug,
+		Insecure:   cfg.Insecure,
+		DataDir:    cfg.DataDir,
+		Prefetch:   cfg.Prefetch,
 		AllowDrift: cfg.AllowDrift,
 	}
 	// 缓存分桶键：有凭据按凭据名（多账号各存各的 token），否则匿名
@@ -227,10 +227,14 @@ func (c *Client) PersistOAuth(accessToken, refreshToken string, expiresIn int64)
 
 // ── 从网页复制的凭据导入 ─────────────────────────────────
 
-// ImportWeb 从「DevTools 里复制的 Cookie 串 + Authorization 头」构造凭据并落盘。
+// ImportWeb 从「DevTools 里复制的 Cookie 串 + Authorization 头」构造凭据。
 //
-// 这是给用户手工导入的入口（没有 OAuth RT 时唯一可行的路）。
-// 会自动从 access_token 里解出 accountId / email / plan 用于展示。
+// 这是给用户手工导入的入口（没有 OAuth RT 时唯一可行的路），**只构造不落盘**：
+// 调用方必须先 `t.Me()` 验活，通过后再调 `Store.Save`。
+// 早前版本在这里直接 Save，于是「先写盘、后校验」——校验失败时把无效凭据留在了
+// auths 里，用户看到的是「登录失败/报错，但凭据文件却存在」，且下次 accounts.list
+// 会把它当真实账号导入（W3-73）。
+// 自动从 access_token 里解出 accountId / email / plan 用于展示，并推出凭据文件名（存回 cr.Name）。
 func (c *Client) ImportWeb(cookieStr, accessToken, name string) (*Credential, error) {
 	cks := ParseCookieString(cookieStr)
 	if accessToken == "" {
@@ -269,10 +273,56 @@ func (c *Client) ImportWeb(cookieStr, accessToken, name string) (*Credential, er
 	if c.Store == nil {
 		return nil, NewErr(CUsage, "导入凭据需要 --data 指定数据目录")
 	}
-	if err := c.Store.Save(name, cr); err != nil {
-		return nil, err
-	}
+	// 不在这里 Save：调用方必须先用 Me() 验活，避免把无效凭据写进 auths（W3-73）。
+	// 推断出的文件名存进 cr.Name，调用方 SaveCred(cr, name) 时 name 空串即用它。
+	cr.Name = name
 	return cr, nil
+}
+
+// ApplyCred 把一个**尚未落盘**的凭据挂到当前 client 上（供 ImportWeb 后的验活）。
+//
+// 为什么必须有这一步（W3-75 修的真 bug）：`Open()` 只在构造时按 cfg/Store
+// 把凭据挂到 Transport；而登录表单里的凭据是**刚粘进来、还没写盘**的，
+// 事先不可能被 resolveCred 选中。早前 `ImportWeb` 只返回 Credential、
+// 忘了挂载，紧接着的 `c.T.Me()` 于是是**匿名请求**——上游回 200 + `ua-…` 匿名会话，
+// 被 `LoggedIn()` 判为无效，用户看到的就是「粘了正确凭据却说无效」。
+//
+// 顺带把 cookie 灌进 jar：不手写 Cookie 头，jar 才能带回上游 Set-Cookie
+// （cf_clearance / session-token 轮换靠它）。
+func (c *Client) ApplyCred(cr *Credential) {
+	if c == nil || cr == nil {
+		return
+	}
+	c.Cred = cr
+	t := c.T
+	if t == nil {
+		return
+	}
+	t.AccessToken, t.AccountID = cr.AccessToken, cr.AccountID
+	if cr.DeviceID != "" {
+		t.DeviceID = cr.DeviceID
+	}
+	if cr.Name != "" {
+		t.CacheKey = cr.Name
+	} else {
+		t.CacheKey = "anon"
+	}
+	if len(cr.Cookies) > 0 {
+		t.SeedCookies(cr.Cookies)
+	}
+}
+
+// SaveCred 落盘一个已验证的凭据（ImportWeb 之后的显式一步）。
+//
+// 名字推断与保存拆开，是为了让「验活失败就绝不落盘」成为调用方**必须**显式跨过的门。
+func (c *Client) SaveCred(cr *Credential, name string) error {
+	if c.Store == nil {
+		return NewErr(CUsage, "保存凭据需要 --data 指定数据目录")
+	}
+	if name == "" {
+		name = cr.Name
+	}
+	return c.Store.Save(name, cr)
 }
 
 // LoadConfigFile 读 <data>/config.json（可选；缺失不算错误）。
@@ -341,4 +391,22 @@ func MergeChannelConfig(cfg *Config, raw json.RawMessage) {
 	if m.Anon {
 		cfg.Anon = true
 	}
+}
+
+// AccountKey 返回前缀链用的账号标识（**不含凭据内容**）。
+//
+// 为什么用凭据名而不是 uid：凭据名就是 core 的 account_uid（`--auth` 参数），
+// 天然具备「同账号稳定、换账号必变」两个性质，且不含任何 token 子串（W3-07）。
+// 匿名通道固定用 "anon"。
+func (c *Client) AccountKey() string {
+	if c == nil || c.Cred == nil {
+		return "anon"
+	}
+	if n := strings.TrimSpace(c.Cred.Name); n != "" {
+		return n
+	}
+	if u := strings.TrimSpace(c.Cred.UserID); u != "" {
+		return u
+	}
+	return "anon"
 }

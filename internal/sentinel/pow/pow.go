@@ -154,16 +154,16 @@ func config(ua string, scriptSources []string, dataBuild string, env map[string]
 	}
 	pageAge := 2000 + float64(pick(28000)) + float64(pick(1000))/1000 // uniform(2000,30000) 近似
 	return []any{
-		screenSum,                        // 0  screen.width + screen.height
-		browserDate(env),                 // 1  new Date().toString()
-		heap,                             // 2  performance.memory.jsHeapSizeLimit
-		1,                                // 3  计数器（求解时被覆盖）
-		ua,                               // 4  navigator.userAgent
-		script,                           // 5  sdk script src
-		dataBuild,                        // 6  html data-build
-		lang,                             // 7  navigator.language
-		langs,                            // 8  navigator.languages
-		0.5,                              // 9  耗时 ms（求解时被覆盖）
+		screenSum,                               // 0  screen.width + screen.height
+		browserDate(env),                        // 1  new Date().toString()
+		heap,                                    // 2  performance.memory.jsHeapSizeLimit
+		1,                                       // 3  计数器（求解时被覆盖）
+		ua,                                      // 4  navigator.userAgent
+		script,                                  // 5  sdk script src
+		dataBuild,                               // 6  html data-build
+		lang,                                    // 7  navigator.language
+		langs,                                   // 8  navigator.languages
+		0.5,                                     // 9  耗时 ms（求解时被覆盖）
 		navigatorKeys[pick(len(navigatorKeys))], // 10 navigator 探测键
 		DocumentKeys[pick(len(DocumentKeys))],   // 11 document 探测键
 		windowKeys[pick(len(windowKeys))],       // 12 window 探测键
@@ -172,7 +172,7 @@ func config(ua string, scriptSources []string, dataBuild string, env map[string]
 		"",                                      // 15 保留
 		cores,                                   // 16 hardwareConcurrency
 		float64(time.Now().UnixMilli()) - pageAge, // 17 打开页面的墙钟
-		0, 0, 0, 0, 0, 0,                        // 18-23
+		0, 0, 0, 0, 0, 0, // 18-23
 		0, // 24 0=edge/chrome, 1=firefox
 	}
 }
@@ -259,7 +259,7 @@ func SolveWith(seed, difficulty, ua string, scriptSources []string, dataBuild st
 	for i := 0; i < limit; i++ {
 		ms := int(time.Since(started).Milliseconds())
 		encoded := base64.StdEncoding.EncodeToString([]byte(sk.render(i, ms)))
-		if fnv1a32(seed+encoded)[:dl] <= difficulty {
+		if fnv1a32(seed + encoded)[:dl] <= difficulty {
 			return proofPrefix + encoded + AnswerSuffix, true
 		}
 	}

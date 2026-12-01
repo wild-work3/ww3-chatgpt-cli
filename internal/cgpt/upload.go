@@ -159,10 +159,10 @@ func (t *Transport) upload(b []byte, name, mime string, w, h int) (*Uploaded, er
 // reserve 预占一次上传槽（失败不影响主流程，返回 nil）。
 func (t *Transport) reserve() (*reservation, error) {
 	body := map[string]any{
-		"intended_use_case":       "my_files",
-		"entry_surface":           UploadEntrySurface,
-		"requires_gizmo_id":       false,
-		"store_in_library":        true,
+		"intended_use_case":        "my_files",
+		"entry_surface":            UploadEntrySurface,
+		"requires_gizmo_id":        false,
+		"store_in_library":         true,
 		"library_persistence_mode": UploadLibMode,
 	}
 	st, m, raw, err := t.DoJSON("POST", PathUploadReservations, body, map[string]string{"content-type": "application/json"})
@@ -189,18 +189,18 @@ func (t *Transport) putBlob(uploadURL string, b []byte, mime string) error {
 		return NewErr(CUsage, "构造 Blob 上传请求失败: %v", err)
 	}
 	req.Header = fhttp.Header{
-		"content-type":            {mime},
-		"x-ms-blob-type":          {"BlockBlob"},
-		"x-ms-version":            {"2020-04-08"},
-		"x-ms-blob-content-type":  {mime},
-		"origin":                  {"https://chatgpt.com"},
-		"referer":                 {"https://chatgpt.com/"},
-		"sec-fetch-site":          {"cross-site"},
-		"sec-fetch-mode":          {"cors"},
-		"sec-fetch-dest":          {"empty"},
-		"user-agent":              {t.UA},
-		"accept":                  {"*/*"},
-		"accept-language":         {"en,en-GB;q=0.9,en-US;q=0.8"},
+		"content-type":           {mime},
+		"x-ms-blob-type":         {"BlockBlob"},
+		"x-ms-version":           {"2020-04-08"},
+		"x-ms-blob-content-type": {mime},
+		"origin":                 {"https://chatgpt.com"},
+		"referer":                {"https://chatgpt.com/"},
+		"sec-fetch-site":         {"cross-site"},
+		"sec-fetch-mode":         {"cors"},
+		"sec-fetch-dest":         {"empty"},
+		"user-agent":             {t.UA},
+		"accept":                 {"*/*"},
+		"accept-language":        {"en,en-GB;q=0.9,en-US;q=0.8"},
 	}
 	req.Header[fhttp.HeaderOrderKey] = []string{"content-type", "x-ms-blob-type", "x-ms-version",
 		"x-ms-blob-content-type", "origin", "referer", "sec-fetch-site", "sec-fetch-mode",
@@ -228,14 +228,14 @@ func (t *Transport) putBlob(uploadURL string, b []byte, mime string) error {
 //	{"event":"file.processing.completed","extra":{"metadata_object_id":"libfile_…",…}}
 func (t *Transport) processUpload(fileID, name, mime string) (string, error) {
 	body := map[string]any{
-		"entry_surface":             UploadEntrySurface,
-		"file_id":                   fileID,
-		"file_name":                 name,
-		"index_for_retrieval":       false,
-		"library_persistence_mode":  UploadLibMode,
-		"metadata":                  map[string]any{"store_in_library": true, "is_project_thread": false},
-		"mime_type":                 mime,
-		"use_case":                  UploadUseCaseImage,
+		"entry_surface":            UploadEntrySurface,
+		"file_id":                  fileID,
+		"file_name":                name,
+		"index_for_retrieval":      false,
+		"library_persistence_mode": UploadLibMode,
+		"metadata":                 map[string]any{"store_in_library": true, "is_project_thread": false},
+		"mime_type":                mime,
+		"use_case":                 UploadUseCaseImage,
 	}
 	raw, _ := json.Marshal(body)
 	st, b, err := t.Do("POST", PathProcessUpload, raw, map[string]string{"content-type": "application/json"})

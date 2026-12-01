@@ -1,0 +1,58 @@
+/* ChatGPT dashboard 面板样式：只读会话管理。
+   主题令牌有意独立维护一份（插件页在 iframe 内，CSS 变量不跨文档共享）。
+   改主题令牌时与本面板的 data-mode 预置脚本保持同步。 */
+:root {
+  --bg: #0f1115; --panel: #171a21; --panel2: #1e222b;
+  --border: #2a2f3a; --border-strong: #3a4252;
+  --text: #e6e6e6; --text-2: #b9c0cd; --muted: #8b93a3;
+  --primary: #10a37f; --primary-strong: #0d8a6b; --primary-soft: rgba(16, 163, 127, .14);
+  --danger: #FF4D4F;
+}
+html[data-mode="light"] {
+  --bg: #f5f6f8; --panel: #ffffff; --panel2: #f0f2f5;
+  --border: #e3e6eb; --border-strong: #d0d5dd;
+  --text: #1f2329; --text-2: #4a5261; --muted: #8a93a3;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif; }
+.page { max-width: 1080px; margin: 0 auto; padding: 20px 22px; }
+
+.dhead { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.dhead h1 { margin: 0; font-size: 17px; font-weight: 600; }
+.dhead-sub { color: var(--muted); font-size: 12px; }
+.dhead .btn { margin-left: auto; }
+
+.toolbar { display: flex; gap: 8px; margin-bottom: 12px; }
+.toolbar .ipt { flex: 1 1 auto; margin: 0; }
+.ipt { padding: 7px 10px; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; outline: none; }
+.ipt:focus { border-color: var(--primary); }
+
+.btn { padding: 7px 14px; border: 1px solid var(--border); background: var(--panel2); color: var(--text); border-radius: 6px; cursor: pointer; font-size: 13px; }
+.btn:hover { border-color: var(--border-strong); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.primary:hover { background: var(--primary-strong); }
+
+.list-body { display: flex; flex-direction: column; gap: 8px; }
+.conv-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.conv-card:hover { border-color: var(--primary); }
+.conv-main { flex: 1 1 auto; min-width: 0; }
+.conv-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conv-snippet { color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conv-meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+
+.detail-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.detail-head h2 { margin: 0; font-size: 16px; }
+.detail-head .muted { color: var(--muted); font-size: 12px; }
+.spacer { flex: 1 1 auto; }
+
+.detail-body { display: flex; flex-direction: column; gap: 16px; }
+.turn { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+.turn-q { color: var(--text); font-weight: 600; white-space: pre-wrap; word-break: break-word; }
+.turn-a { color: var(--text-2); white-space: pre-wrap; word-break: break-word; margin-top: 6px; }
+.turn-r { color: var(--muted); font-size: 12px; border-left: 2px solid var(--border-strong); padding-left: 8px; margin-top: 8px; white-space: pre-wrap; word-break: break-word; }
+.turn-r::before { content: "思考过程："; color: var(--muted); }
+.turn-meta { color: var(--muted); font-size: 11px; margin-top: 6px; }
+
+.empty { color: var(--muted); text-align: center; padding: 28px 0; }
+.err { color: var(--danger); padding: 10px 14px; border: 1px solid var(--danger); border-radius: 6px; margin-top: 12px; }

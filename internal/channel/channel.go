@@ -11,52 +11,57 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"sync"
+	"strings"
 	"time"
 
 	"github.com/pyichiban/chatgpt-cli/internal/cgpt"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/authflow"
 	"github.com/pyichiban/chatgpt-cli/internal/protocol/stat"
 )
 
 // Channel 是一次插件进程会话的根对象。
 type Channel struct {
-	Data     string
-	Auth     string // --auth 凭据标识（缺省自动选择）
-	Base     string // --base-url 覆盖
-	Timeout  time.Duration
-	Profile  string // TLS 指纹档（chrome_152 等）
-	Identity string // codex | legacy
-	Anon     bool   // 无凭据（= 未给 --auth），不是开关
-	Prefetch bool   // 对话后并行预取下一轮 token
-	AllowDrift bool // 指纹漂移时仍继续
-	NoCache  bool   // 禁用磁盘缓存
-	Debug    bool
-	Insecure bool
+	Data       string
+	Auth       string // --auth 凭据标识（缺省自动选择）
+	Base       string // --base-url 覆盖
+	Timeout    time.Duration
+	Profile    string // TLS 指纹档（chrome_152 等）
+	Identity   string // codex | legacy
+	Anon       bool   // 无凭据（= 未给 --auth），不是开关
+	Prefetch   bool   // 对话后并行预取下一轮 token
+	AllowDrift bool   // 指纹漂移时仍继续
+	NoCache    bool   // 禁用磁盘缓存
+	Debug      bool
+	Insecure   bool
+	// Region 是渠道实例的能力面（W3-75）："chatgpt"（登录通道）或
+	// "chatgpt-anon"（匿名通道）。它同时决定模型前缀与凭据语义。
+	Region string
 
 	store *cgpt.Store
 	stat  *stat.Store
 	cfg   map[string]any // config.json + --config 合并结果
 
-	// 登录流程表：chatgpt 的 form 范式是同步的（begin → finish 一步落盘），
-	// 但契约要求 flow_id 可查 status/cancel，所以内存里留一份。
-	// 插件无常驻进程（W3-20），流程**不跨进程持久化**——core 的 auth.begin/status/finish
-	// 若被拆成不同进程，status 会报 not_found；chatgpt 的 form 范式不需要跨进程等回调，
-	// 所以这是可接受的（对比 device_poll 必须落盘）。
-	flowMu sync.Mutex
-	flows  map[string]*loginFlow
+	// 登录流程表：落盘在 <data>/auths/flows/<id>.json（见 flowstore.go）。
+	// 插件是一请求一进程（W3-20），auth.begin / auth.finish / auth.status 会被 core
+	// 拆成不同进程，流程必须跨进程持久化，否则 finish 查不到 begin 建的 flow。
+	flows *flowStore
+
+	// convChain 是多轮续接的前缀指纹链（W3-74）：core 无状态下发完整历史，
+	// 靠它把「这一轮接哪条上游会话」认出来。纯内存模式时 dataDir 为空。
+	convChain *cgpt.ConvChain
 }
 
-// New 打开数据目录（懒建 auths/logs/stat 子目录）并加载 <data>/config.json。
+// New 打开数据目录（懒建 auths/logs/stats 子目录）并加载 <data>/config.json。
 func New(dataDir string) (*Channel, error) {
 	// 缺省开预取（降首字延迟，见 cgpt/tokencache.go）
 	ch := &Channel{Data: dataDir, store: cgpt.NewStore(dataDir), Prefetch: true}
-	for _, sub := range []string{"auths", "logs", "stat"} {
+	ch.flows = newFlowStore(dataDir)
+	ch.convChain = cgpt.OpenConvChain(dataDir)
+	for _, sub := range []string{"auths", "logs", "stats"} {
 		if err := os.MkdirAll(filepath.Join(dataDir, sub), 0o700); err != nil {
 			return nil, err
 		}
 	}
-	ch.stat = stat.Open(dataDir) // stat.Open 内部自拼 <dir>/stat
+	ch.stat = stat.OpenFor(dataDir, ID) // W3-58：统计平铺在 <data>/stats/plugin@<id>@<day>.jsonl
 	// config.json 缺失/损坏都容忍：插件应能在空配置下运行
 	if b, err := os.ReadFile(filepath.Join(dataDir, "config.json")); err == nil {
 		var m map[string]any
@@ -120,16 +125,16 @@ func (ch *Channel) cfgBool(key string) bool {
 // 所以没有凭据时不报错，而是标记 Anon。
 func (ch *Channel) Client(ctx context.Context, uid string, channelCfg json.RawMessage) (*cgpt.Client, error) {
 	cfg := cgpt.Config{
-		DataDir:  ch.Data,
-		AuthName: ch.Auth,
-		BaseURL:  ch.Base,
-		Profile:  ch.Profile,
-		Identity: ch.Identity,
-		Anon:     ch.Anon,
-		Prefetch: ch.Prefetch,
+		DataDir:    ch.Data,
+		AuthName:   ch.Auth,
+		BaseURL:    ch.Base,
+		Profile:    ch.Profile,
+		Identity:   ch.Identity,
+		Anon:       ch.Anon,
+		Prefetch:   ch.Prefetch,
 		AllowDrift: ch.AllowDrift,
-		Debug:    ch.Debug,
-		Insecure: ch.Insecure,
+		Debug:      ch.Debug,
+		Insecure:   ch.Insecure,
 	}
 	if ch.NoCache {
 		cfg.DataDir = "" // 磁盘缓存全关（首页缓存与 token 预取都靠 DataDir）
@@ -178,6 +183,34 @@ func (ch *Channel) Client(ctx context.Context, uid string, channelCfg json.RawMe
 	return cgpt.Open(cfg)
 }
 
+// NormalizeRegion 把渠道实例配置里的 region 归一为两个合法值。
+//
+// 只认 `chatgpt-anon`（匿名）；空/未知一律当登录通道 `chatgpt`——
+// 「没说要匿名」就不该悄悄走匿名（那会让用户以为在用自己账号，实测踩过）。
+func NormalizeRegion(s string) string {
+	if strings.TrimSpace(s) == RegionAnon {
+		return RegionAnon
+	}
+	return ID
+}
+
+// RegionName 返回本渠道实例的能力面（缺省登录通道）。
+func (ch *Channel) RegionName() string {
+	if ch.Region != "" {
+		return NormalizeRegion(ch.Region)
+	}
+	return NormalizeRegion(ch.cfgStr("region"))
+}
+
+// Anonymous 是本**实例**是否匿名：region=chatgpt-anon 恒定匿名，其余看有没有凭据。
+//
+// 与 Client() 里 cfg.Anon 分工：那里是「本账号有没有凭据」，这里是
+// 「本渠道实例是不是匿名通道」。匿名实例不查凭据（查了会把登录凭据误用到匿名端点上）。
+func (ch *Channel) Anonymous() bool { return ch.RegionName() == RegionAnon }
+
+// Prefix 返回本实例的模型命名空间前缀（匿名实例为 `chatgpt-anon/`）。
+func (ch *Channel) Prefix() string { return ch.RegionName() + "/" }
+
 // Record 写一条流水（stat 未初始化时静默跳过）。
 func (ch *Channel) Record(rec stat.Record) {
 	if ch.stat == nil {
@@ -192,31 +225,6 @@ func (ch *Channel) Record(rec stat.Record) {
 
 // Store 暴露凭据库（CLI accounts/login 直连用）。
 func (ch *Channel) Store() *cgpt.Store { return ch.store }
-
-// ── 登录流程内存表（见 Channel.flows 注释） ─────────────────
-
-// newFlow 建一个新流程（ID 用 uuid，无需持久化）。
-func (ch *Channel) newFlow(method string) *loginFlow {
-	return &loginFlow{ID: cgpt.NewUUID(), Method: method, State: authflow.StateWaitingInput}
-}
-
-// putFlow 写入/更新流程。
-func (ch *Channel) putFlow(f *loginFlow) {
-	ch.flowMu.Lock()
-	defer ch.flowMu.Unlock()
-	if ch.flows == nil {
-		ch.flows = map[string]*loginFlow{}
-	}
-	ch.flows[f.ID] = f
-}
-
-// getFlow 读取流程。
-func (ch *Channel) getFlow(id string) (*loginFlow, bool) {
-	ch.flowMu.Lock()
-	defer ch.flowMu.Unlock()
-	f, ok := ch.flows[id]
-	return f, ok
-}
 
 // AtoiDefault 便于解析配置里的字符串数字。
 func AtoiDefault(s string, def int) int {

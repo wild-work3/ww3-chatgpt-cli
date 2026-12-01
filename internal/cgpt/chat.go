@@ -428,7 +428,7 @@ func (t *Transport) conversationBody(req *ChatRequest, prompt string) map[string
 // streamTurn 发请求并流式解析，边收边 emit。
 func (t *Transport) streamTurn(ctx context.Context, path string, body map[string]any, extra map[string]string, emit func(*Turn)) (*Turn, error) {
 	raw, _ := json.Marshal(body)
-	resp, err := t.OpenStream(path, raw, extra)
+	resp, err := t.OpenStreamIdle(path, raw, extra, DefaultIdleTimeout)
 	if err != nil {
 		return nil, err
 	}

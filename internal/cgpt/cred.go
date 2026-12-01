@@ -78,7 +78,7 @@ func (c *Credential) AccessExpired() bool {
 	if c == nil || c.ExpiresAt <= 0 {
 		return false // 未知过期不算过期（不臆造）
 	}
-	return time.Now().Add(5 * time.Minute).Unix() >= c.ExpiresAt
+	return time.Now().Add(5*time.Minute).Unix() >= c.ExpiresAt
 }
 
 // AccessExp 返回 access_token 过期时间（Unix 秒，0=未知）。
@@ -129,17 +129,24 @@ func sanitizeName(name string) string {
 	return b.String()
 }
 
+// authFilePrefix 是凭据文件名前缀。共享 auths 目录，按前缀认领本插件凭据（W3-58）。
+const authFilePrefix = "chatgpt"
+
 // AuthFileName 由账号标识生成缺省凭据文件名：chatgpt-<sha256 前 12 位>。
 //
 // 用哈希而不是直接用 email：email 含 @ 与点，做文件名容易踩 shell/路径坑；
 // 且 email 属于个人信息，不必出现在文件名里（昵称另存 json 内）。
+//
+// **匿名前缀刻意与匿名渠道 ID（chatgpt-anon）区分开**（W3-75）：渠道 ID 被用来当
+// 模型前缀与 stat 归口键，而账号主键 `<auth_file>@<channel_id>` 反查时会混淆。
+// 匿名账号不落盘（见 AnonymousUID），这里只是 name 为空时的兑底。
 func AuthFileName(accountID string) string {
 	accountID = strings.TrimSpace(accountID)
 	if accountID == "" {
-		return "chatgpt-anon"
+		return authFilePrefix + "-anonymous"
 	}
 	sum := sha256.Sum256([]byte(accountID))
-	return "chatgpt-" + hex.EncodeToString(sum[:6])
+	return authFilePrefix + "-" + hex.EncodeToString(sum[:6])
 }
 
 // Path 返回凭据文件路径。
@@ -253,6 +260,10 @@ func (s *Store) List() (entries []Entry, bad []string, err error) {
 			continue
 		}
 		name := strings.TrimSuffix(de.Name(), ".json")
+		// 共享 auths 目录，按前缀认领本插件凭据（W3-58）
+		if !strings.HasPrefix(name, authFilePrefix+"-") {
+			continue
+		}
 		c, err := s.Load(name)
 		if err != nil {
 			bad = append(bad, de.Name())
