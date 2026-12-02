@@ -2,7 +2,7 @@
 
 **ChatGPT（chatgpt.com）逆向通道 CLI / ww3 渠道插件。**
 
-本仓可独立克隆、构建、运行：`internal/protocol/` 内置协议实现，不依赖其他插件或 ww3 工作区。
+本仓可独立克隆、构建、运行：协议依赖是 `require github.com/wild-work3/ww3-protocol v1.2.0` + 提交的 `vendor/`（克隆即可离线构建），不依赖其他插件或 ww3 工作区。
 命令外壳与 [ww3 协议契约](https://github.com/wild-work3/ww3-protocol) 对齐；
 与独立插件 [`ww3-chatglm-cli`](https://github.com/wild-work3/ww3-chatglm-cli) 的功能差异见
 [`docs/对齐评估.md`](docs/对齐评估.md)，**两插件互不依赖**。
@@ -562,7 +562,7 @@ go vet ./...
 
 ```
 cmd/chatgpt/main.go          入口（只有 os.Exit(cli.Main(os.Args[1:]))）
-internal/protocol/           ww3 契约实现副本（从 ww3/main/protocol 复制，Go internal 不能跨 module）
+vendor/github.com/wild-work3/ww3-protocol/   ww3 契约依赖（go mod vendor 产物，随仓提交）
 internal/sentinel/           对抗算法：pow.go（FNV-1a）+ vm.go（dx 虚拟机，34 opcode）+ hostenv.go
 internal/cgpt/               上游内核：transport/cred/sentinel/sse/chat/upload/conv/account/client/citation/util
 internal/channel/            IPC 桥接：manifest + registry + chatgen + ops（控制面）
