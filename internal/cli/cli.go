@@ -30,7 +30,7 @@ import (
 
 	"github.com/pyichiban/chatgpt-cli/internal/cgpt"
 	"github.com/pyichiban/chatgpt-cli/internal/channel"
-	pcli "github.com/pyichiban/chatgpt-cli/internal/protocol/cli"
+	pcli "github.com/wild-work3/ww3-protocol/cli"
 )
 
 // VERSION 与 go.mod 保持一致（发版时同步）。

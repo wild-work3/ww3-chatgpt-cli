@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/pyichiban/chatgpt-cli/internal/cgpt"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/authflow"
+	"github.com/wild-work3/ww3-protocol/authflow"
 )
 
 // flowTTL 流程有效期（与 core 的 30 分钟清理窗口一致）。

@@ -10,7 +10,7 @@ import (
 
 	"github.com/pyichiban/chatgpt-cli/internal/cgpt"
 	"github.com/pyichiban/chatgpt-cli/internal/channel"
-	pcli "github.com/pyichiban/chatgpt-cli/internal/protocol/cli"
+	pcli "github.com/wild-work3/ww3-protocol/cli"
 )
 
 func registerRaw(app *pcli.App, reg map[string]handler) {

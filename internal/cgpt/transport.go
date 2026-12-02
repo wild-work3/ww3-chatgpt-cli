@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -145,8 +146,18 @@ func NewTransport(t *Transport) (*Transport, error) {
 		tls_client.WithClientProfile(prof),
 		tls_client.WithCookieJar(jar),
 	}
-	if t.Proxy != "" {
-		opts = append(opts, tls_client.WithProxyUrl(t.Proxy))
+	// 代理优先级：显式配置（config.json / --proxy / channel_config）> 环境变量。
+	//
+	// 环境变量这条链是 W3-80 加的：面板（serve 进程）跑在 core 之外，
+	// 它拿不到 channel_config（那是会话面才有的），只能靠 core 在 spawn 时
+	// 以 HTTPS_PROXY 等环境变量下发代理——否则面板拉会话列表会直连超时，
+	// 而同一个插件里对话却正常。插件自己配了 proxy 时仍优先用它。
+	proxy := t.Proxy
+	if proxy == "" {
+		proxy = proxyFromEnv()
+	}
+	if proxy != "" {
+		opts = append(opts, tls_client.WithProxyUrl(proxy))
 	}
 	if t.Insecure {
 		opts = append(opts, tls_client.WithInsecureSkipVerify())
@@ -159,8 +170,8 @@ func NewTransport(t *Transport) (*Transport, error) {
 	sopts := make([]tls_client.HttpClientOption, 0, len(opts))
 	sopts = append(sopts, tls_client.WithTimeoutSeconds(0), tls_client.WithClientProfile(prof),
 		tls_client.WithCookieJar(jar))
-	if t.Proxy != "" {
-		sopts = append(sopts, tls_client.WithProxyUrl(t.Proxy))
+	if proxy != "" {
+		sopts = append(sopts, tls_client.WithProxyUrl(proxy))
 	}
 	if t.Insecure {
 		sopts = append(sopts, tls_client.WithInsecureSkipVerify())
@@ -439,4 +450,19 @@ func StatusError(method, path string, status int, body []byte) *Error {
 		e.Code = CRateLimited
 	}
 	return e
+}
+
+// proxyFromEnv 读环境变量里的代理（大写优先，与 net/http 的惯例一致）。
+//
+// 为什么需要（W3-80）：面板（serve 进程）由 gateway 拉起，只拿得到 --data/--listen，
+// 拿不到 core 的代理配置（那是 channel_config 才有的东西，父请求才有）。
+// core 于是以 HTTPS_PROXY 形式在 spawn 时下发代理，这里把它接进来——
+// 否则面板拉会话列表会直连上游超时，而同插件的对话却是好的（容易被误判成“面板坏了”）。
+func proxyFromEnv() string {
+	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	return ""
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ChatGPT 会话管理</title>
+<title>ChatGPT</title>
 <meta name="color-scheme" content="dark light">
 <!-- 主题预置：在样式表之前应用，避免首屏闪烁（同源读宿主 localStorage） -->
 <script>
@@ -22,15 +22,21 @@
 <div class="page">
   <header class="dhead">
     <div class="dhead-title">
-      <h1>ChatGPT 会话管理</h1>
-      <span class="dhead-sub">只读：会话列表 / 历史查看 / Markdown 导出</span>
+      <h1>ChatGPT</h1>
+      <span class="dhead-sub">会话管理（只读：会话列表 / 历史查看 / Markdown 导出）· 更多渠道配置与功能后续加入</span>
     </div>
     <button class="btn primary" id="btnBack" hidden>← 返回列表</button>
   </header>
 
   <!-- 列表视图 -->
   <section id="listView">
+    <!-- 工具栏：账号选择 + 标题过滤 + 刷新。三项同一行；窄屏时按 flex-wrap
+         自动换行（账号框优先独占一行——它承载数据来源，不该被挤得太窄）。 -->
     <div class="toolbar">
+      <label class="acct-pick" id="acctPickWrap" hidden>
+        <span class="acct-pick-lbl">账号</span>
+        <select id="acctPick" class="ipt sel"></select>
+      </label>
       <input id="grep" class="ipt" placeholder="按标题过滤…" autocomplete="off">
       <button class="btn" id="btnRefresh">刷新</button>
     </div>

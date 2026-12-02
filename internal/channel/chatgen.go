@@ -21,10 +21,10 @@ import (
 	"time"
 
 	"github.com/pyichiban/chatgpt-cli/internal/cgpt"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/chat"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/jsonl"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/plugin"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/stat"
+	"github.com/wild-work3/ww3-protocol/chat"
+	"github.com/wild-work3/ww3-protocol/jsonl"
+	"github.com/wild-work3/ww3-protocol/plugin"
+	"github.com/wild-work3/ww3-protocol/stat"
 )
 
 // pluginEmit 短别名。

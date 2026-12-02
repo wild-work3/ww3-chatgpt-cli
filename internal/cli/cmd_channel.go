@@ -20,7 +20,7 @@ import (
 	"sort"
 
 	"github.com/pyichiban/chatgpt-cli/internal/channel"
-	pcli "github.com/pyichiban/chatgpt-cli/internal/protocol/cli"
+	pcli "github.com/wild-work3/ww3-protocol/cli"
 )
 
 // mainCtx 是 Main 构造的信号感知 context（注册先于 env 构造，用包级变量传递）。

@@ -4,6 +4,12 @@
 const $$ = (sel) => document.querySelector(sel);
 const $$all = (sel) => Array.from(document.querySelectorAll(sel));
 
+// api 发起同源请求（相对路径）。
+//
+// **路径必须相对文档，不能用根绝对路径**（W3-61 红线）：面板被 gateway 反代到
+// `/ext/<id>/`，`fetch('/api/xxx')` 会发到**宿主 origin 的** `/api/xxx`（404），
+// 而不是插件的 `/ext/<id>/api/xxx`。写 `/api/` 时用 curl 直连网关看着是好的，
+// 但浏览器里一跳 iframe 就全 404 —— 这个坑很容易误判成“后端坏了”。
 async function api(path) {
   const r = await fetch(path, { credentials: 'same-origin' });
   const data = await r.json().catch(() => ({}));
@@ -20,6 +26,44 @@ function showErr(msg) {
   else box.classList.add('hidden');
 }
 
+// ---------- 账号切换 ----------
+// 会话是**账号级**数据：不同账号看到的是各自上游的会话，所以要显式选账号（W3-80）。
+// 只有一个账号时也渲染（否则用户不知道数据来自谁），只是没有了“切换”的悬念。
+let accounts = [];
+let authSel = '';   // 当前选中的凭据名（= core 的 RemoteUID）；'' = 未选/匿名
+
+async function loadAccounts() {
+  const wrap = $$('#acctPickWrap');
+  const sel = $$('#acctPick');
+  wrap.hidden = true;
+  try {
+    const data = await api('api/accounts');
+    accounts = data.accounts || [];
+  } catch (e) {
+    // 取不到账号不影响其它功能（下面会带错），只把选择框隐藏
+    accounts = [];
+    return;
+  }
+  if (!accounts.length) return;
+  // 只有匿名通道时不展示下拉框（没得选，且下方会明确提示匿名没有会话）
+  const onlyAnon = accounts.length === 1 && accounts[0].anon;
+  if (onlyAnon) return;
+  // 保持已选项；默认选第一条非匿名（即真正能看会话的那个）
+  if (!authSel || !accounts.some((a) => a.auth === authSel)) {
+    authSel = (accounts.find((a) => !a.anon) || accounts[0]).auth;
+  }
+  sel.innerHTML = accounts.map((a) => {
+    const label = a.anon ? '匿名通道' : a.name + (a.expired ? '（已过期）' : '');
+    return `<option value="${esc(a.auth)}"${a.auth === authSel ? ' selected' : ''}>${esc(label)}</option>`;
+  }).join('');
+  wrap.hidden = false;
+}
+
+// qs 把当前选中的账号拼进查询串（空串则不带，退回插件默认优先级）。
+function withAuth(path) {
+  return authSel ? path + (path.includes('?') ? '&' : '?') + 'auth=' + encodeURIComponent(authSel) : path;
+}
+
 // ---------- 列表视图 ----------
 let convs = [];
 
@@ -28,7 +72,7 @@ async function loadList() {
   const body = $$('#listBody');
   body.innerHTML = '<div class="empty">正在加载…</div>';
   try {
-    const data = await api('/api/convs');
+    const data = await api(withAuth('api/convs'));
     convs = data.convs || [];
     renderList();
   } catch (e) { showErr(e.message); body.innerHTML = '<div class="empty">加载失败</div>'; }
@@ -63,7 +107,7 @@ async function openConv(id) {
   const body = $$('#detailBody');
   body.innerHTML = '<div class="empty">正在加载…</div>';
   try {
-    const data = await api('/api/convs/' + encodeURIComponent(id));
+    const data = await api(withAuth('api/convs/' + encodeURIComponent(id)));
     current = data;
     $$('#detailTitle').textContent = data.title || '(无标题)';
     $$('#detailMeta').textContent = `共 ${data.count} 轮 · ${data.conversation_id}`;
@@ -137,6 +181,12 @@ $$('#btnRefresh').addEventListener('click', loadList);
 $$('#grep').addEventListener('input', renderList);
 $$('#btnBack').addEventListener('click', backToList);
 $$('#btnExport').addEventListener('click', exportMarkdown);
+// 切换账号：会话列表与历史都变了，回到列表重新拉
+$$('#acctPick').addEventListener('change', async (e) => {
+  authSel = e.target.value;
+  backToList();
+  await loadList();
+});
 
 // 主题跟随：同源读宿主 localStorage，storage 事件自动跟随；message 兜底广播。
 try {
@@ -164,4 +214,5 @@ window.addEventListener('message', (ev) => {
   }
 });
 
-loadList();
+// 先取账号（决定下拉框与后续请求带哪个 auth），再拉会话列表。
+(async () => { await loadAccounts(); await loadList(); })();

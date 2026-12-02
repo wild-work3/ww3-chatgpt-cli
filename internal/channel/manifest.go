@@ -6,10 +6,10 @@ import (
 	"context"
 	"encoding/json"
 
-	pcli "github.com/pyichiban/chatgpt-cli/internal/protocol/cli"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/jsonl"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/meta"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/plugin"
+	pcli "github.com/wild-work3/ww3-protocol/cli"
+	"github.com/wild-work3/ww3-protocol/jsonl"
+	"github.com/wild-work3/ww3-protocol/meta"
+	"github.com/wild-work3/ww3-protocol/plugin"
 )
 
 const (
@@ -50,15 +50,20 @@ func Manifest() meta.Manifest {
 		// 拆开后：装了插件即有 chatgpt-anon 可直接对话（零操作），想用真账号再往 chatgpt 登录。
 		DefaultChannels: []meta.DefaultChannel{
 			{ID: ID, Name: Name, Config: map[string]any{}},
-			{ID: RegionAnon, Name: "ChatGPT 匿名", Config: map[string]any{"region": RegionAnon}},
+			// 匿名通道是**开箱即用**的免费通道（Free:true，W3-78）：装上插件就能用，
+			// 不需要在账号页「＋ ChatGPT 匿名」添加。它仍是**独立的渠道实例**
+			// （W3-75 定案 2：匿名/登录是两套配额、两套能力），只是不需要用户操作。
+			{ID: RegionAnon, Name: "ChatGPT 匿名", Config: map[string]any{"region": RegionAnon}, Free: true},
 		},
 		Protocol:        meta.ProtocolRng{Min: 1, Max: 1},
 		Execution:       meta.Execution{Control: "call", Conversation: "call", MaxWorkers: 4},
 		Icon:            "chatgpt", Color: "#10a37f",
 		Description: "ChatGPT chatgpt.com 逆向渠道（Codex webview 指纹；支持对话/联网搜索/生图/参考图改图 与 会话管理）",
-		// dashboard 插槽：ui.main 声明只读会话管理面板（列表/历史/Markdown 导出），
-		// 由 gateway 挂 /ext/chatgpt/ 并在主面板生成「会话管理」标签（W3-61）。
-		UI: &meta.UI{Main: []meta.Slot{{ID: "conv", Title: "会话管理", Entry: "index.html"}}},
+		// dashboard 插槽：ui.main 声明本渠道的聚合面板（W3-79）。
+		// 标题就叫渠道名「ChatGPT」而不是「会话管理」——本面板定位是**该渠道的配置 +
+		// 额外功能聚合页**，会话管理只是当前先提供的那一块，以后会继续加配置项。
+		// 标题写成子功能名会让以后加功能时无处安放（总不能叫「会话管理 + 配置」）。
+		UI: &meta.UI{Main: []meta.Slot{{ID: "chatgpt", Title: "ChatGPT", Entry: "index.html"}}},
 		Capabilities: meta.Capabilities{
 			Control: []string{
 				"models.list", "config.schema",

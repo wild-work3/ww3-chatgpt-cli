@@ -19,10 +19,10 @@ import (
 	"time"
 
 	"github.com/pyichiban/chatgpt-cli/internal/cgpt"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/authflow"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/jsonl"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/meta"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/stat"
+	"github.com/wild-work3/ww3-protocol/authflow"
+	"github.com/wild-work3/ww3-protocol/jsonl"
+	"github.com/wild-work3/ww3-protocol/meta"
+	"github.com/wild-work3/ww3-protocol/stat"
 )
 
 // MethodWeb / MethodNone 本渠道的两种登录方式标识。
@@ -357,7 +357,13 @@ func (ch *Channel) AccountsRemove(ctx context.Context, params jsonl.RawMessage) 
 
 // ── authflow（form + none 两种范式） ────────────────────────
 
-// AuthMethods 本渠道两种方式：粘贴 web 凭据（form）与匿名（none）。
+// AuthMethods 本渠道的登录方式。
+//
+// **只返回网页凭据粘贴（web）**：匿名通道已拆成独立的渠道实例 `chatgpt-anon`
+// （W3-75 定案 2），它是一个**开箱即用的免费通道**（W3-78），不需要在账号页
+// 添加，也不需要在登录弹窗里选——所以这里不再列出 `none` 方式。
+// （留着会让「＋ ChatGPT」的弹窗里出现「匿名通道（无需登录）」卡片，
+// 用户以为要靠它才能用匿名，实际它已经自动就绪。）
 func (ch *Channel) AuthMethods(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
 	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
 	return mustJSON(authflow.MethodsResult{Region: ID, Methods: authMethodsRaw(),
@@ -374,7 +380,11 @@ func MethodFields(method string) map[string]any {
 	return nil
 }
 
-// authMethodsRaw 本渠道支持的全部登录方式（auth.methods 与 auth.begin 共用一份）。
+// authMethodsRaw 本渠道对用户展示的登录方式（auth.methods 与 auth.begin 共用一份）。
+//
+// 匿名（none）**不在表内**：匿名通道是独立实例 `chatgpt-anon` 且开箱即用（W3-78）。
+// 但 `auth.begin` 仍接受 `method=none`（保底兼容：CLI 与旧配置里可能直接传它），
+// 见 AuthBegin 的分支判断——那是能力，不是入口。
 func authMethodsRaw() []authflow.Method {
 	return []authflow.Method{
 		{
@@ -392,12 +402,6 @@ func authMethodsRaw() []authflow.Method {
 				"name": map[string]any{"type": "string", "title": "凭据标识（可选）",
 					"required": false, "description": "留空自动用 chatgpt-<account_id 哈希前 12 位>"},
 			},
-		},
-		{
-			ID: MethodNone, Type: authflow.TypeNone, Label: "匿名通道（无需登录）", Region: ID,
-			Description: "不提供任何凭据，直接走 /backend-anon/ 匿名通道。" +
-				"能力：对话 ✅、联网搜索 ✅、生图 ❌、参考图 ❌；" +
-				"限制：单条约 24K token 或 122.9K 字符（双上限）、模型只真实存在 gpt-6 / gpt-6-mini。",
 		},
 	}
 }

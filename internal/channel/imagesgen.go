@@ -25,8 +25,8 @@ import (
 	"time"
 
 	"github.com/pyichiban/chatgpt-cli/internal/cgpt"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/jsonl"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/stat"
+	"github.com/wild-work3/ww3-protocol/jsonl"
+	"github.com/wild-work3/ww3-protocol/stat"
 )
 
 const maxImages = 4 // 单次期望张数上限（上游一次生成 1~2 张，多张靠多轮请求）

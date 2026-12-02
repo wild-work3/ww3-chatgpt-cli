@@ -16,6 +16,8 @@ html[data-mode="light"] {
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif; }
+/* 内容页统一宽度 1080px（W3-79）：与 core / gateway / agent-hook 内容页一致，
+   否则切标签时面板宽度会跳变。改这里时四处同改。 */
 .page { max-width: 1080px; margin: 0 auto; padding: 20px 22px; }
 
 .dhead { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
@@ -23,8 +25,28 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 "Seg
 .dhead-sub { color: var(--muted); font-size: 12px; }
 .dhead .btn { margin-left: auto; }
 
-.toolbar { display: flex; gap: 8px; margin-bottom: 12px; }
-.toolbar .ipt { flex: 1 1 auto; margin: 0; }
+/* 工具栏：账号选择 + 标题过滤 + 刷新，三项同一行（W3-80）。
+   账号框是数据来源，给它一个固定下限宽（不参与 flex:1 拉伸）；
+   标题过滤吸走剩余宽度。 */
+.toolbar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+.toolbar .ipt { flex: 1 1 auto; margin: 0; min-width: 0; }
+.toolbar .btn { flex: 0 0 auto; }
+
+/* 账号选择：label + select 成组。select 的宽度压着内容长（昵称）+ 一个上限，
+   不跟着容器无限制长；min-width 保证窄屏下也看得见名字。 */
+.acct-pick { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
+.acct-pick-lbl { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.acct-pick .sel {
+  max-width: 230px; min-width: 110px; padding: 7px 8px; cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+/* 窄屏（<=620px）：账号框独占一行（它承载“数据来自谁”，不该被挤到只剩几个字），
+   标题过滤与刷新留在第二行。靠 flex-basis:100% 让它先占满一行。 */
+@media (max-width: 620px) {
+  .acct-pick { flex: 1 1 100%; }
+  .acct-pick .sel { flex: 1 1 auto; max-width: none; }
+}
 .ipt { padding: 7px 10px; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; outline: none; }
 .ipt:focus { border-color: var(--primary); }
 

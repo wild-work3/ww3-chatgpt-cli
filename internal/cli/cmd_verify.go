@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/pyichiban/chatgpt-cli/internal/cgpt"
-	pcli "github.com/pyichiban/chatgpt-cli/internal/protocol/cli"
+	pcli "github.com/wild-work3/ww3-protocol/cli"
 )
 
 func registerVerify(app *pcli.App, reg map[string]handler) {

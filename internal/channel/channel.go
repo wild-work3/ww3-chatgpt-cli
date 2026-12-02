@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/pyichiban/chatgpt-cli/internal/cgpt"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/stat"
+	"github.com/wild-work3/ww3-protocol/stat"
 )
 
 // Channel 是一次插件进程会话的根对象。

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/jsonl"
+	"github.com/wild-work3/ww3-protocol/jsonl"
 )
 
 // extMime 仅认证据充分的扩展名，推不出报错（W3-07 不猜）。

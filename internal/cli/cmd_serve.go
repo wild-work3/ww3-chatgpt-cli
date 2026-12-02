@@ -12,7 +12,7 @@ import (
 
 	"github.com/pyichiban/chatgpt-cli/internal/channel"
 	"github.com/pyichiban/chatgpt-cli/internal/dash"
-	pcli "github.com/pyichiban/chatgpt-cli/internal/protocol/cli"
+	pcli "github.com/wild-work3/ww3-protocol/cli"
 )
 
 func registerServe(app *pcli.App, reg map[string]handler) {

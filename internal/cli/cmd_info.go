@@ -16,9 +16,9 @@ import (
 
 	"github.com/pyichiban/chatgpt-cli/internal/cgpt"
 	"github.com/pyichiban/chatgpt-cli/internal/channel"
-	pcli "github.com/pyichiban/chatgpt-cli/internal/protocol/cli"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/jsonl"
-	"github.com/pyichiban/chatgpt-cli/internal/protocol/plugin"
+	pcli "github.com/wild-work3/ww3-protocol/cli"
+	"github.com/wild-work3/ww3-protocol/jsonl"
+	"github.com/wild-work3/ww3-protocol/plugin"
 )
 
 func registerInfo(app *pcli.App, reg map[string]handler) {

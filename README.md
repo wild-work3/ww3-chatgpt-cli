@@ -137,7 +137,7 @@ bash build.sh  # Windows → dist/chatgpt-cli.exe
 | `accounts` | 本地凭据列表（离线）/ `--remove` 删除 | — |
 | `auth` | 凭据状态 / `--refresh` 强制续期并落盘 | ✅ |
 | `login` | 导入浏览器凭据（`--cookie`/`--access-token`/`--name`） | — |
-| `stats` | 本地统计流水汇总（`<data>/stat/stats.jsonl`） | — |
+| `stats` | 本地统计流水汇总（`<data>/stats/plugin@chatgpt@<YYYYMMDD>.jsonl`，W3-58 起平铺、目录名 stats） | — |
 | `raw` | 直调上游接口（逃生门，`--method/--path/--body/--param`） | 可选 |
 | `verify` | **升级预警门禁**（`--offline` 只读快照；漂移退码 7） | 可选 |
 | `schema` | 机器可读契约（命令/事件/退出码/能力边界/gaps） | — |
@@ -362,9 +362,9 @@ ww3 的统一契约是 **`--effort <档位>`**（IPC 字段 `reasoning_effort`�
 │   └─ chatgpt-e688e82e135f.json
 ├─ logs/
 │   └─ chatgpt.log           ← 日志（零 token 落盘：key/token/secret/password/authorization/cookie 全遮蔽）
-├─ stat/
-│   ├─ stats.jsonl           ← 逐条流水（每行 fsync）
-│   └─ daily.jsonl           ← 按日聚合（可删，自动重建）
+├─ stats/                    ← 统计（W3-58 起目录名 stats，且平铺、不按日建目录）
+│   ├─ plugin@chatgpt@<YYYYMMDD>.jsonl      ← 逐条流水（每行 fsync）
+│   └─ plugin-daily@chatgpt@<YYYYMMDD>.json ← 按日聚合（可删，自动重建）
 ├─ images/                   ← images 命令缺省落盘目录
 ├─ cache/                    ← 磁盘缓存（--no-cache 可全关）
 │   ├─ home.json             ← 首页 data-build + script src（TTL 30 分钟）

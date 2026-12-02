@@ -15,7 +15,7 @@ import (
 	"strings"
 
 	"github.com/pyichiban/chatgpt-cli/internal/cgpt"
-	pcli "github.com/pyichiban/chatgpt-cli/internal/protocol/cli"
+	pcli "github.com/wild-work3/ww3-protocol/cli"
 )
 
 func mustCID(v string) (string, error) {
