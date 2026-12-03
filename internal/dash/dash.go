@@ -29,13 +29,18 @@ import (
 //go:embed web
 var webFS embed.FS
 
+// convPageSize 是面板会话列表的默认页大小（W3-84）。
+//
+// 20 与上游端点默认值一致：一次请求就能拿到，不需要客户端指定 limit。
+const convPageSize = 20
+
 // Handler 构造 dashboard 的 HTTP 路由。
 //
 // 路由表：
 //	GET /healthz             → 探活（gateway webproc 用）
 //	GET /                    → index.html 及静态资源（文档内相对路径）
 //	GET /api/accounts        → 账号列表（面板的账号切换下拉框数据源）
-//	GET /api/convs           → 会话列表（只读；`?auth=<凭据名>` 指定账号）
+//	GET /api/convs           → 会话列表（只读，**单页**；`?auth=` 比账号、`?offset=&limit=` 翻页）
 //	GET /api/convs/{id}      → 单会话历史（按轮归并，只读；同样支持 `?auth=`）
 //
 // **账号隔离是必要的**（W3-80）：会话列表与历史是**账号级**数据，不同账号看到的是
@@ -111,7 +116,11 @@ func (h *dashHandler) health(w http.ResponseWriter, _ *http.Request) {
 // authOf 取出面板选定的凭据名（`?auth=`）。缺失时返回空串 = 用插件默认优先级。
 func authOf(r *http.Request) string { return strings.TrimSpace(r.URL.Query().Get("auth")) }
 
-// listConvs 返回会话列表（内部翻页取全量）。
+// listConvs 返回**一页**会话（单次上游请求）。
+//
+// 单页而不是全量（W3-84）：旧实现调 ConvListAll 串行翻页，会话多的账号会让
+// 面板首屏等到十几秒（20 条/页 × N 页全走完才渲染）。现在分页交给前端：
+// 一次只拉 limit 条，翻页再拉下一页。
 func (h *dashHandler) listConvs(w http.ResponseWriter, r *http.Request) {
 	c, err := h.client(r, authOf(r))
 	if err != nil {
@@ -123,13 +132,21 @@ func (h *dashHandler) listConvs(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusForbidden, "匿名通道没有会话列表（匿名对话不落账号历史）")
 		return
 	}
-	list, err := c.T.ConvListAll("updated")
+	offset := atoiDefault(r.URL.Query().Get("offset"), 0)
+	limit := atoiDefault(r.URL.Query().Get("limit"), convPageSize)
+	if limit <= 0 || limit > 100 {
+		limit = convPageSize
+	}
+	order := strings.TrimSpace(r.URL.Query().Get("order"))
+	if order != "created" {
+		order = "updated"
+	}
+	page, err := c.T.ConvListPage(offset, limit, order)
 	if err != nil {
 		jsonErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	// ConvListAll 出错时也可能带回部分数据（翻到一半断），如实回传
-	jsonOK(w, map[string]any{"convs": list, "total": len(list)})
+	jsonOK(w, page)
 }
 
 // convDetail 返回单会话历史（只读，按轮归并）。
@@ -176,6 +193,18 @@ func atoi(s string) int {
 			return 0
 		}
 		n = n*10 + int(c-'0')
+	}
+	return n
+}
+
+// atoiDefault 解析非负整数，缺省/非法回 def。
+func atoiDefault(s string, def int) int {
+	if strings.TrimSpace(s) == "" {
+		return def
+	}
+	n := atoi(s)
+	if n < 0 {
+		return def
 	}
 	return n
 }

@@ -1,11 +1,13 @@
-// cmd_channel.go —— ww3 PLUGIN_CLI 契约的四个必需命令 + 两个标准可选能力命令。
+// cmd_channel.go —— ww3 PLUGIN_CLI 契约的必需命令 + 本渠道支持的标准可选能力命令。
 //
 // 行为逐条对齐 protocol/docs/PLUGIN_CLI.md §2：
 //   - call    ：stdin 读一帧 invoke → 事件流 + 一帧 result → 退出（一请求一进程，W3-20）；
 //   - manifest：打印 manifest.json（--out 落文件）；
 //   - ping    ：自检，逐方法打 ✓/✗ 到 stderr；
-//   - images  ：生图（契约命令，spawn 自身 call 走真实 IPC）；
-//   - systemone：chatgpt 无结构化决策接口，命令仍须存在（§2.1.2 姿势）。
+//   - images  ：生图（契约命令，spawn 自身 call 走真实 IPC）。
+//
+// 不再提供 `systemone` 占位命令（W3-84）：本渠道 manifest 不声明 `systemone.decide`，
+// 按契约「命令存在性跟随能力声明」，未声明就无需提供；调用方查 manifest 即可。
 //
 // call 只接受 --data（§3）：业务参数全部从 params 来，渠道配置走
 // params.channel_config / <data>/config.json。
@@ -85,20 +87,6 @@ func registerChannel(app *pcli.App, reg map[string]handler) {
 				fmt.Fprintf(os.Stderr, "✓ %s\n", m)
 			}
 			return 0
-		}
-	}
-	{
-		c := app.Cmd("systemone", "（本渠道不支持 systemone.decide：存在但恒报 not_supported）")
-		c.Str("data", "", "数据目录（仅对齐通用开关）")
-		// 契约开关必须照注册（PLUGIN_CLI §2.1.1）：脚本会带着它们来，
-		// 报 "flag provided but not defined" 会让人以为命令不存在，比 not_supported 更难查。
-		c.Str("state", "", "判定上下文（本渠道不消费，仅对齐契约）")
-		c.Str("questions", "", "问题字典 JSON 或 @file（本渠道不消费，仅对齐契约）")
-		c.Str("model", "", "决策模型（本渠道不消费，仅对齐契约）")
-		c.Bool("raw", false, "原样打印 result（本渠道不消费，仅对齐契约）")
-		reg["systemone"] = func(*pcli.Command) int {
-			fmt.Fprintln(os.Stderr, "not_supported: chatgpt 渠道未实现 systemone.decide（上游无结构化决策接口）")
-			return 2
 		}
 	}
 }

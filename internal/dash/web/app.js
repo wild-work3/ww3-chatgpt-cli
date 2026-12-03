@@ -65,33 +65,60 @@ function withAuth(path) {
 }
 
 // ---------- 列表视图 ----------
-let convs = [];
+// 分页状态（W3-84）：一次只拉一页，翻页再拉下一页，不再一次拉全量（旧实现串行翻页，
+// 会话多的账号首屏要等十几秒）。grep 只在**当前页**内过滤——要全量搜索请逐页翻。
+let convPage = { items: [], total: 0, offset: 0, limit: 20, hasPrev: false, hasNext: false };
 
-async function loadList() {
+async function loadList(offset) {
   showErr('');
   const body = $$('#listBody');
   body.innerHTML = '<div class="empty">正在加载…</div>';
+  const off = offset || 0;
   try {
-    const data = await api(withAuth('api/convs'));
-    convs = data.convs || [];
+    const q = withAuth('api/convs') + '&offset=' + off + '&limit=' + convPage.limit;
+    const data = await api(q);
+    convPage = {
+      items: data.items || [], total: data.total || 0,
+      offset: data.offset || 0, limit: data.limit || convPage.limit,
+      hasPrev: !!data.has_prev, hasNext: !!data.has_next,
+    };
     renderList();
-  } catch (e) { showErr(e.message); body.innerHTML = '<div class="empty">加载失败</div>'; }
+  } catch (e) { showErr(e.message); body.innerHTML = '<div class="empty">加载失败</div>'; renderPager(); }
 }
 
 function renderList() {
   const body = $$('#listBody');
   const grep = ($$('#grep').value || '').trim();
-  const items = convs.filter((it) => !grep || (it.title || '').includes(grep));
-  if (!items.length) { body.innerHTML = '<div class="empty">' + (convs.length ? '无匹配会话' : '暂无会话') + '</div>'; return; }
-  body.innerHTML = items.map((it) => `
+  const items = convPage.items.filter((it) => !grep || (it.title || '').includes(grep));
+  body.innerHTML = items.length ? items.map((it) => `
     <div class="conv-card" data-id="${esc(it.id)}">
       <div class="conv-main">
         <div class="conv-title">${esc(it.title || '(无标题)')}</div>
         ${it.snippet ? `<div class="conv-snippet">${esc(it.snippet)}</div>` : ''}
       </div>
       <div class="conv-meta">${fmtTime(it.update_time || it.create_time)}</div>
-    </div>`).join('');
+    </div>`).join('') : `<div class="empty">${convPage.items.length ? '本页无匹配会话' : '暂无会话'}</div>`;
   $$all('.conv-card').forEach((c) => c.addEventListener('click', () => openConv(c.dataset.id)));
+  renderPager();
+}
+
+// renderPager 渲染翻页条：只在真的有多页或已经翻过时显示，单页账号不占地方。
+function renderPager() {
+  const pager = $$('#pager');
+  if (!pager) return;
+  const { total, offset, limit, hasPrev, hasNext, items } = convPage;
+  const pageNo = Math.floor(offset / limit) + 1;
+  const pageMax = Math.max(1, Math.ceil(total / limit));
+  if (total <= limit && !hasPrev) { pager.hidden = true; return; }
+  pager.hidden = false;
+  pager.innerHTML = `
+    <button class="btn" id="btnPrev" ${hasPrev ? '' : 'disabled'}>← 上一页</button>
+    <span class="pager-info">第 ${pageNo} / ${pageMax} 页 · 共 ${total} 条</span>
+    <button class="btn" id="btnNext" ${hasNext ? '' : 'disabled'}>下一页 →</button>`;
+  const prev = $$('#btnPrev'), next = $$('#btnNext');
+  if (prev) prev.addEventListener('click', () => loadList(Math.max(0, offset - limit)));
+  if (next) next.addEventListener('click', () => loadList(offset + limit));
+  void items;
 }
 
 // ---------- 详情视图 ----------
@@ -177,7 +204,7 @@ function exportMarkdown() {
 }
 
 // ---------- 事件绑定 ----------
-$$('#btnRefresh').addEventListener('click', loadList);
+$$('#btnRefresh').addEventListener('click', () => loadList(convPage.offset));
 $$('#grep').addEventListener('input', renderList);
 $$('#btnBack').addEventListener('click', backToList);
 $$('#btnExport').addEventListener('click', exportMarkdown);
@@ -185,7 +212,7 @@ $$('#btnExport').addEventListener('click', exportMarkdown);
 $$('#acctPick').addEventListener('change', async (e) => {
   authSel = e.target.value;
   backToList();
-  await loadList();
+  await loadList(0); // 换账号后从第一页开始（offset 属于旧账号的分页位置）
 });
 
 // 主题跟随：同源读宿主 localStorage，storage 事件自动跟随；message 兜底广播。
@@ -215,4 +242,4 @@ window.addEventListener('message', (ev) => {
 });
 
 // 先取账号（决定下拉框与后续请求带哪个 auth），再拉会话列表。
-(async () => { await loadAccounts(); await loadList(); })();
+(async () => { await loadAccounts(); await loadList(0); })();

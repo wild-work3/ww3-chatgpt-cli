@@ -34,7 +34,7 @@ import (
 )
 
 // VERSION 与 go.mod 保持一致（发版时同步）。
-const VERSION = "2.0.0"
+const VERSION = "2.0.1"
 
 // env 是一次进程生命周期的共享状态。
 type env struct {
@@ -64,7 +64,7 @@ func addCommon(c *pcli.Command) *common {
 		prefetch:   c.Bool("prefetch", true, "对话发出后并行预取下一轮 sentinel token（降首字延迟，缺省开）"),
 		allowDrift: c.Bool("allow-drift", false, "指纹漂移时仍继续（缺省 fail-closed，见 docs/协议.md §升级预警）"),
 		noCache:    c.Bool("no-cache", false, "禁用 <data>/cache/ 下所有磁盘缓存（调试用）"),
-		debug:      c.Bool("debug", false, "详细日志到 stderr"),
+		debug:      c.Bool("debug", pcli.DebugEnabled(), "详细日志到 stderr（缺省跟随 WW3_DEBUG）"),
 		insecure:   c.Bool("insecure", false, "跳过 TLS 校验（仅本地抓包调试）"),
 	}
 }

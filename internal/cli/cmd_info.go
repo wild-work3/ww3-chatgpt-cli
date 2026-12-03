@@ -59,7 +59,7 @@ func registerInfo(app *pcli.App, reg map[string]handler) {
 		reg["login"] = func(*pcli.Command) int { return runLogin(*cookie, *token, *name, cf) }
 	}
 	{
-		c := app.Cmd("stats", "本地统计流水（stat/stats.jsonl 汇总）")
+		c := app.Cmd("stats", "本地统计流水（stats/ 下汇总）")
 		days := c.Int("days", 7, "统计最近多少天")
 		cf := addCommon(c)
 		reg["stats"] = func(*pcli.Command) int { return runStats(*days, cf) }

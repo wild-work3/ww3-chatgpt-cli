@@ -18,7 +18,7 @@ const (
 	// Name 是展示名。
 	Name = "ChatGPT"
 	// Version 与 glm2cli 同版本号起点。
-	Version = "2.0.0"
+	Version = "2.0.1"
 	// ModelPrefix 是模型命名空间前缀。
 	ModelPrefix = ID + "/"
 

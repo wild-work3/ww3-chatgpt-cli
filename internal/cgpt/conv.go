@@ -82,7 +82,48 @@ func (t *Transport) ConvList(offset, limit int, order string) ([]ConvItem, int, 
 	return items, total, nil
 }
 
+// ConvPage 是一页会话列表（带翻页元数据，供面板/CLI 直接使用）。
+//
+// 为什么不直接暴露 ConvList 的三个返回值：面板需要知道「还有没有下一页」，
+// 而这只能由 offset+items 长度+total 三者共同决定；把判定留在插件里，
+// 调用方就不用各自再推一遍（推错就会出现「下一页永远空」或「死循环」）。
+type ConvPage struct {
+	Items    []ConvItem `json:"items"`
+	Total    int        `json:"total"`
+	Offset   int        `json:"offset"`
+	Limit    int        `json:"limit"`
+	HasPrev  bool       `json:"has_prev"`
+	HasNext  bool       `json:"has_next"`
+}
+
+// ConvListPage 取一页并补齐翻页元数据（单次上游请求，不预取）。
+//
+// 面板加载路径必须用它，**不能用 ConvListAll**：全量分页是串行 N 次上游请求，
+// 会话多的账号会让面板首屏等到十几秒（W3-84）。
+func (t *Transport) ConvListPage(offset, limit int, order string) (*ConvPage, error) {
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	items, total, err := t.ConvList(offset, limit, order)
+	if err != nil {
+		return nil, err
+	}
+	return &ConvPage{
+		Items:   items,
+		Total:   total,
+		Offset:  offset,
+		Limit:   limit,
+		HasPrev: offset > 0,
+		HasNext: len(items) > 0 && offset+len(items) < total,
+	}, nil
+}
+
 // ConvListAll 翻页取全量（上限 50 页，防上游 total 异常时死循环）。
+//
+// 只给"导出全部"这类显式动作使用，**不要放进面板首屏加载路径**（见 ConvListPage）。
 func (t *Transport) ConvListAll(order string) ([]ConvItem, error) {
 	var all []ConvItem
 	for page := 0; page < 50; page++ {

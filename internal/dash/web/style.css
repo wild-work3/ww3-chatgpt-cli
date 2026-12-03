@@ -77,4 +77,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 "Seg
 .turn-meta { color: var(--muted); font-size: 11px; margin-top: 6px; }
 
 .empty { color: var(--muted); text-align: center; padding: 28px 0; }
+/* 翻页条（W3-84）：两端对齐，中间是页码与总数。窄屏只靠 flex-wrap 换行，不隐藏任何按钮 */
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+.pager .pager-info { color: var(--muted); font-size: 12px; }
+.pager .btn[disabled] { opacity: .45; cursor: default; }
 .err { color: var(--danger); padding: 10px 14px; border: 1px solid var(--danger); border-radius: 6px; margin-top: 12px; }

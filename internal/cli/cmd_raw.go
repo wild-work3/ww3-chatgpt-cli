@@ -125,7 +125,7 @@ func runSchema() int {
 			// 契约命令（PLUGIN_CLI §2）
 			"call", "manifest", "ping",
 			// 契约可选能力命令（§2.1）
-			"images", "systemone",
+			"images",
 			// chatgpt 便利命令
 			"chat", "models", "user", "quota", "accounts", "auth", "login", "stats",
 			"conv-list", "conv-show", "conv-history", "conv-rename", "conv-delete", "conv-stop",
