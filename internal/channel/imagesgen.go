@@ -15,6 +15,7 @@ package channel
 // W3-07：参考图/图片 base64 绝不落日志，日志只允许张数/字节数/mime。
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -65,11 +66,25 @@ type imageEntry struct {
 
 // ImagesGenerate 处理 images.generate。
 func (ch *Channel) ImagesGenerate(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
-	ch.mergeParamsConfig(params) // W3-73：core 下发的代理等配置
 	start := time.Now()
 	var p imagesParams
+	if len(params) == 0 || !bytes.HasPrefix(bytes.TrimSpace(params), []byte("{")) {
+		return nil, errf("bad_params", "request", "images.generate 参数必须是 JSON 对象")
+	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, errf("bad_params", "request", "images.generate 参数解析失败: %v", err)
+	}
+	if p.UID != "" {
+		if p.UID == "auto" || p.UID == AnonymousUID || p.UID == RegionAnon || !convIDPattern.MatchString(p.UID) {
+			return nil, errf("bad_params", "request", "uid 必须是明确的凭据文件名")
+		}
+		cred, err := ch.store.Load(p.UID)
+		if err != nil {
+			return nil, errf("not_found", "account", "指定凭据不存在或不可读取")
+		}
+		if cred.CredKind() == cgpt.CredNone {
+			return nil, errf("session_dead", "account", "凭据无可用登录材料")
+		}
 	}
 	prompt := strings.TrimSpace(p.Prompt)
 	if prompt == "" {
@@ -101,8 +116,8 @@ func (ch *Channel) ImagesGenerate(ctx context.Context, params jsonl.RawMessage) 
 		return nil, mapClientErr(err)
 	}
 	defer c.Close()
-	if c.Anon() {
-		return nil, errf("not_supported", "channel", "匿名通道不支持生图（上游会回「需要先登录 ChatGPT」）")
+	if c.Anon() || (p.UID != "" && c.Cred.Name != p.UID) {
+		return nil, errf("session_dead", "account", "凭据不可用，拒绝匿名回退")
 	}
 
 	// 0) 高敏感调用前置门禁：先把升级校验做完再碰任何业务接口。

@@ -83,7 +83,7 @@ github.com/quic-go/qpack
 # github.com/tam7t/hpkp v0.0.0-20160821193359-2b70b4024ed5
 ## explicit
 github.com/tam7t/hpkp
-# github.com/wild-work3/ww3-protocol v1.2.0
+# github.com/wild-work3/ww3-protocol v1.3.0
 ## explicit; go 1.21
 github.com/wild-work3/ww3-protocol/authflow
 github.com/wild-work3/ww3-protocol/chat

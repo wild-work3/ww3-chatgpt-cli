@@ -211,14 +211,33 @@ func contains(list []string, s string) bool {
 // W3-30 的 systemone.decide / images.generate 是标准可选能力，**不走**本机制（它们有自己的
 // /v1/* 端点与 capabilities.control 声明）。
 type Tool struct {
-	ID             string          `json:"id"`                        // ^[a-z][a-z0-9-]{1,40}$，插件内唯一
-	Description    string          `json:"description"`               // 注入目录/手册/OpenAPI 用的描述
-	Params         json.RawMessage `json:"params,omitempty"`          // 参数 JSON Schema（顶层必为 object）
-	Method         string          `json:"method"`                    // 必填：控制面方法名，必须在 capabilities.control 声明
-	Output         string          `json:"output,omitempty"`          // json | text（空 = json：原样回 result）
-	TimeoutSeconds int             `json:"timeout_seconds,omitempty"` // 0 = 用调用方默认
-	DefaultEnabled bool            `json:"default_enabled,omitempty"` // true = 安装即启用；缺省 false（人审）
+	ID              string          `json:"id"`                         // ^[a-z][a-z0-9-]{1,40}$，插件内唯一
+	Description     string          `json:"description"`                // 注入目录/手册/OpenAPI 用的描述
+	Params          json.RawMessage `json:"params,omitempty"`           // 参数 JSON Schema（顶层必为 object）
+	Method          string          `json:"method"`                     // 必填：控制面方法名，必须在 capabilities.control 声明
+	Output          string          `json:"output,omitempty"`           // json | text（空 = json：原样回 result）
+	TimeoutSeconds  int             `json:"timeout_seconds,omitempty"`  // 0 = 用调用方默认
+	DefaultEnabled  bool            `json:"default_enabled,omitempty"`  // 旧 manifest 兼容；新声明使用 enable_policy
+	EnablePolicy    string          `json:"enable_policy,omitempty"`    // required | default_on | default_off；空值兼容旧 default_enabled
+	AccountRequired bool            `json:"account_required,omitempty"` // core 绑定渠道并注入 uid/config
 }
+
+// EffectiveEnablePolicy 兼容旧 manifest；新策略优先于 default_enabled。
+func (t Tool) EffectiveEnablePolicy() string {
+	if t.EnablePolicy != "" {
+		return t.EnablePolicy
+	}
+	if t.DefaultEnabled {
+		return ToolRequiredDefaultOn
+	}
+	return ToolRequiredDefaultOff
+}
+
+const (
+	ToolRequired           = "required"
+	ToolRequiredDefaultOn  = "default_on"
+	ToolRequiredDefaultOff = "default_off"
+)
 
 // Tool 的 Output 取值（空串视同 json）。
 //
@@ -265,6 +284,11 @@ func (t Tool) Validate() error {
 		default:
 			return fmt.Errorf("工具 %s: output 非法 %q（应 json|text）", t.ID, t.Output)
 		}
+	}
+	switch t.EnablePolicy {
+	case "", ToolRequired, ToolRequiredDefaultOn, ToolRequiredDefaultOff:
+	default:
+		return fmt.Errorf("工具 %s: enable_policy 非法 %q（应 required|default_on|default_off）", t.ID, t.EnablePolicy)
 	}
 	if t.TimeoutSeconds < 0 {
 		return fmt.Errorf("工具 %s: timeout_seconds 不能为负", t.ID)

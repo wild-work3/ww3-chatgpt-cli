@@ -55,9 +55,9 @@ func Manifest() meta.Manifest {
 			// （W3-75 定案 2：匿名/登录是两套配额、两套能力），只是不需要用户操作。
 			{ID: RegionAnon, Name: "ChatGPT 匿名", Config: map[string]any{"region": RegionAnon}, Free: true},
 		},
-		Protocol:        meta.ProtocolRng{Min: 1, Max: 1},
-		Execution:       meta.Execution{Control: "call", Conversation: "call", MaxWorkers: 4},
-		Icon:            "chatgpt", Color: "#10a37f",
+		Protocol:  meta.ProtocolRng{Min: 1, Max: 1},
+		Execution: meta.Execution{Control: "call", Conversation: "call", MaxWorkers: 4},
+		Icon:      "chatgpt", Color: "#10a37f",
 		Description: "ChatGPT chatgpt.com 逆向渠道（Codex webview 指纹；支持对话/联网搜索/生图/参考图改图 与 会话管理）",
 		// dashboard 插槽：ui.main 声明本渠道的聚合面板（W3-79）。
 		// 标题就叫渠道名「ChatGPT」而不是「会话管理」——本面板定位是**该渠道的配置 +
@@ -70,8 +70,16 @@ func Manifest() meta.Manifest {
 				"accounts.list", "accounts.remove", "accounts.resource_detail", "accounts.refresh",
 				"auth.methods", "auth.begin", "auth.status", "auth.finish", "auth.cancel",
 				"images.generate", "stats.get", "health.check", "ping",
+				"conv.list", "conv.history", "conv.rename", "conv.delete",
 			},
 			Conversation: []string{"chat.generate"},
+		},
+		Tools: []meta.Tool{
+			{ID: "images-generate", Description: "使用 core 为当前渠道选定的账号生成图片；可传参考图，返回 base64 图片或签名 URL。", Method: "images.generate", AccountRequired: true, TimeoutSeconds: 300, Params: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"n":{"type":"integer","minimum":1,"maximum":4},"size":{"type":"string"},"aspect_ratio":{"type":"string"},"response_format":{"type":"string","enum":["b64_json","url"]},"images":{"type":"array","items":{"type":"object","properties":{"b64_json":{"type":"string"},"mime_type":{"type":"string"},"url":{"type":"string"},"name":{"type":"string"}},"additionalProperties":false}}},"required":["prompt"],"additionalProperties":false}`)},
+			{ID: "conv-list", Description: "列出当前渠道选定账号的 ChatGPT 会话。", Method: "conv.list", AccountRequired: true, Params: json.RawMessage(`{"type":"object","properties":{"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":100},"order":{"type":"string","enum":["updated","created"]}},"additionalProperties":false}`)},
+			{ID: "conv-history", Description: "读取指定会话的历史轮次。", Method: "conv.history", AccountRequired: true, Params: json.RawMessage(`{"type":"object","properties":{"conversation_id":{"type":"string"},"num_turns":{"type":"integer","minimum":1,"maximum":100}},"required":["conversation_id"],"additionalProperties":false}`)},
+			{ID: "conv-rename", Description: "修改指定会话标题。", Method: "conv.rename", AccountRequired: true, Params: json.RawMessage(`{"type":"object","properties":{"conversation_id":{"type":"string"},"title":{"type":"string"}},"required":["conversation_id","title"],"additionalProperties":false}`)},
+			{ID: "conv-delete", Description: "永久删除指定会话；必须明确确认。", Method: "conv.delete", AccountRequired: true, Params: json.RawMessage(`{"type":"object","properties":{"conversation_id":{"type":"string"},"confirm":{"const":true}},"required":["conversation_id","confirm"],"additionalProperties":false}`)},
 		},
 	}
 }
@@ -100,6 +108,10 @@ func (ch *Channel) Registry() *plugin.Registry {
 	reg.Handle("auth.finish", ch.AuthFinish)
 	reg.Handle("auth.cancel", ch.AuthCancel)
 	reg.Handle("stats.get", ch.StatsGet)
+	reg.Handle("conv.list", ch.ConvList)
+	reg.Handle("conv.history", ch.ConvHistory)
+	reg.Handle("conv.rename", ch.ConvRename)
+	reg.Handle("conv.delete", ch.ConvDelete)
 	// systemone.decide：契约钦定「命令仍须存在」——注册兜底句柄回 not_supported
 	// （manifest 未声明，core 不会把本插件选进 systemone）。
 	reg.Handle("systemone.decide", func(ctx context.Context, params jsonl.RawMessage) (jsonl.RawMessage, *jsonl.ErrObj) {
