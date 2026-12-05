@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/bogdanfinn/fhttp v0.7.2
 	github.com/bogdanfinn/tls-client v1.17.1
-	github.com/wild-work3/ww3-protocol v1.3.1
+	github.com/wild-work3/ww3-protocol v1.3.2
 )
 
 require (

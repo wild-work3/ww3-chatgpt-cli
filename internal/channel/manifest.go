@@ -18,7 +18,7 @@ const (
 	// Name 是展示名。
 	Name = "ChatGPT"
 	// Version 与 glm2cli 同版本号起点。
-	Version = "2.0.1"
+	Version = "2.0.2"
 	// ModelPrefix 是模型命名空间前缀。
 	ModelPrefix = ID + "/"
 
@@ -35,7 +35,7 @@ const (
 //   - 不声明 `systemone.decide`（chatgpt 无结构化决策接口）；
 //   - 声明 `images.generate`（实测 free 号也能生图，N 张参考图走原生多图上传，
 //     不需要拼版也不需要图床——这是与 glm 最大的实现差异）；
-//   - 不声明 `accounts.checkin`（chatgpt 无签到）；
+//   - 不声明 `rewards.claim`（chatgpt 无签到）；
 //   - 声明 `accounts.resource_detail`（额度来自 limits_progress，比 glm 的积分更细）。
 func Manifest() meta.Manifest {
 	return meta.Manifest{
@@ -50,10 +50,10 @@ func Manifest() meta.Manifest {
 		// 拆开后：装了插件即有 chatgpt-anon 可直接对话（零操作），想用真账号再往 chatgpt 登录。
 		DefaultChannels: []meta.DefaultChannel{
 			{ID: ID, Name: Name, Config: map[string]any{}},
-			// 匿名通道是**开箱即用**的免费通道（Free:true，W3-78）：装上插件就能用，
+			// 匿名通道是**开箱即用**的免费通道（Anonymous:true，W3-78）：装上插件就能用，
 			// 不需要在账号页「＋ ChatGPT 匿名」添加。它仍是**独立的渠道实例**
 			// （W3-75 定案 2：匿名/登录是两套配额、两套能力），只是不需要用户操作。
-			{ID: RegionAnon, Name: "ChatGPT 匿名", Config: map[string]any{"region": RegionAnon}, Free: true},
+			{ID: RegionAnon, Name: "ChatGPT 匿名", Config: map[string]any{"region": RegionAnon}, Anonymous: true},
 		},
 		Protocol:  meta.ProtocolRng{Min: 1, Max: 1},
 		Execution: meta.Execution{Control: "call", Conversation: "call", MaxWorkers: 4},

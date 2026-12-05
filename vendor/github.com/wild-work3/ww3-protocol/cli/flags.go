@@ -262,7 +262,7 @@ func (a *App) Usage() {
 		fmt.Fprintf(w, "· 凭据只由插件读写 <data>/auths/，绝不经 IPC 或命令行传递；日志落盘前一律脱敏。\n")
 	}
 	fmt.Fprintf(w, "· 帮助：`--help` / `-h` / `help`（也可 `%s help <command>`）；输出走 stdout 可重定向。\n", n)
-	fmt.Fprintf(w, "· 调试：`--debug` 提日志级别（可以长期开，不含凭据）；`--trace` 落完整报文（临时排障用）。两者在任意位置、全链透传。\n")
+	fmt.Fprintf(w, "· 调试：`--trace off|on|verbose`（缺省 off）。on 只提日志级别（可以长期开，不含凭据与正文）；verbose 再加完整报文落盘（含明文凭据，仅临时排障）。任意位置可用，全链透传。\n")
 	if a.ver != nil {
 		fmt.Fprintf(w, "· 版本：`--version` 在任意位置可用（含不给命令名）。\n")
 	}
@@ -389,25 +389,18 @@ func (a *App) Parse(args []string) (*Command, error) {
 		a.Usage()
 		return nil, ErrHelp
 	}
-	// --trace / --debug 是**全组件通用调试开关**（W3-59 / W3-84）：任意位置出现即生效，
-	// 并通过 WW3_TRACE / WW3_DEBUG 环境变量向子进程传播，因此 gateway 打开后 core 与所有
-	// 渠道/拦截器插件都会跟着开。它不写进各命令的 FlagSet（否则每个命令都要重复注册，
-	// 且 `x.exe --trace` 这种不带命令名的写法会落到缺省命令解析里）。
+	// `--trace off|on|verbose` 是**全组件通用调试级别**（W3-59 → W3-87 三级化）：任意位置出现
+	// 即生效，并通过 WW3_TRACE 环境变量向子进程传播，因此 gateway 打开后 core 与所有渠道/
+	// 拦截器插件都会跟着开。它不写进各命令的 FlagSet（否则每个命令都要重复注册，且
+	// `x.exe --trace` 这种不带命令名的写法会落到缺省命令解析里）。
 	//
-	// 两者语义不同，不能合并：--trace 落完整报文（含明文头），--debug 只提日志级别。
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--trace":
-			SetTrace(true)
-		case "--debug":
-			SetDebug(true)
-		default:
-			continue
-		}
-		args = append(append([]string{}, args[:i]...), args[i+1:]...) // 从参数里摘掉，各命令的 FlagSet 不认它
-		i--
+	// 历史写法仍被接受（不静默失效，见 trace.go 文件头）：裸 `--trace` = verbose，
+	// `--debug` = on。但它们已弃用，帮助与文档不再列出。
+	args, err := a.parseTraceArgs(args)
+	if err != nil {
+		return nil, err
 	}
-	if len(args) == 0 { // 只给了 --trace / --debug：落到缺省命令
+	if len(args) == 0 { // 只给了调试开关：落到缺省命令
 		if a.Def == "" {
 			a.Usage()
 			return nil, ErrHelp

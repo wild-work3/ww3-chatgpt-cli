@@ -34,7 +34,7 @@ import (
 )
 
 // VERSION 与 go.mod 保持一致（发版时同步）。
-const VERSION = "2.0.1"
+const VERSION = "2.0.2"
 
 // env 是一次进程生命周期的共享状态。
 type env struct {

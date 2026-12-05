@@ -30,6 +30,8 @@ github.com/tam7t/hpkp v0.0.0-20160821193359-2b70b4024ed5 h1:YqAladjX7xpA6BM04leX
 github.com/tam7t/hpkp v0.0.0-20160821193359-2b70b4024ed5/go.mod h1:2JjD2zLQYH5HO74y5+aE3remJQvl6q4Sn6aWA2wD1Ng=
 github.com/wild-work3/ww3-protocol v1.3.1 h1:1oR0Pal25zQ/lin2fERd2ukwWVJYkx+1Q3z5gXoCBGo=
 github.com/wild-work3/ww3-protocol v1.3.1/go.mod h1:tvW8pBFNHa7DMt6hA7cgRhM/4aZVxrzntpY51WZrBm4=
+github.com/wild-work3/ww3-protocol v1.3.2 h1:LleFqkI74TxYWtV2+7+ZqNSKMz44RPxYY8ssfFrBVF4=
+github.com/wild-work3/ww3-protocol v1.3.2/go.mod h1:tvW8pBFNHa7DMt6hA7cgRhM/4aZVxrzntpY51WZrBm4=
 github.com/xyproto/randomstring v1.0.5 h1:YtlWPoRdgMu3NZtP45drfy1GKoojuR7hmRcnhZqKjWU=
 github.com/xyproto/randomstring v1.0.5/go.mod h1:rgmS5DeNXLivK7YprL0pY+lTuhNQW3iGxZ18UQApw/E=
 go.uber.org/mock v0.5.2 h1:LbtPTcP8A5k9WPXj54PPPbjcI4Y6lhyOZXn+VS7wNko=
